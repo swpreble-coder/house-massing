@@ -1,0 +1,28 @@
+# House colors. One OBJ object; the material distinguishes the roof and the openings.
+newmtl walls
+Ka 0.2 0.19 0.17
+Kd 0.86 0.83 0.76
+Ks 0 0 0
+d 1
+illum 1
+
+newmtl roof
+Ka 0.16 0.15 0.14
+Kd 0.4 0.36 0.33
+Ks 0 0 0
+d 1
+illum 1
+
+newmtl window
+Ka 0.18 0.26 0.32
+Kd 0.45 0.66 0.78
+Ks 0 0 0
+d 1
+illum 1
+
+newmtl door
+Ka 0.16 0.09 0.06
+Kd 0.42 0.24 0.16
+Ks 0 0 0
+d 1
+illum 1

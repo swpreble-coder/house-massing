@@ -3,8 +3,14 @@ import { cross, dot, faceNormal, sub, type Vec3 } from '../geometry/box';
 import type { ParsedObj } from '../geometry/parseObj';
 
 const BACKGROUND: readonly [number, number, number] = [230, 234, 236];
-const WALL: readonly [number, number, number] = [219, 212, 194];
 const EDGE: readonly [number, number, number] = [62, 58, 52];
+
+const MATERIAL_COLOR: Record<string, readonly [number, number, number]> = {
+  walls: [219, 212, 194],
+  roof: [102, 92, 84],
+  window: [115, 168, 196],
+  door: [122, 68, 46],
+};
 
 export interface PreviewImage {
   png: Buffer;
@@ -43,14 +49,15 @@ function paint(img: Uint8Array, pixel: number, rgb: readonly [number, number, nu
   img[o + 3] = 255;
 }
 
-function shade(normal: Vec3): [number, number, number] {
+function shade(normal: Vec3, material: string): [number, number, number] {
+  const base = MATERIAL_COLOR[material] ?? MATERIAL_COLOR.walls;
   const key = normalize([0.35, 0.9, 0.4]);
   const fill = normalize([-0.55, 0.25, -0.45]);
-  const light = 0.4 + 0.5 * Math.max(0, dot(normal, key)) + 0.18 * Math.max(0, dot(normal, fill));
+  const light = 0.42 + 0.5 * Math.max(0, dot(normal, key)) + 0.18 * Math.max(0, dot(normal, fill));
   return [
-    Math.max(0, Math.min(255, Math.round(WALL[0] * light))),
-    Math.max(0, Math.min(255, Math.round(WALL[1] * light))),
-    Math.max(0, Math.min(255, Math.round(WALL[2] * light))),
+    Math.max(0, Math.min(255, Math.round(base[0] * light))),
+    Math.max(0, Math.min(255, Math.round(base[1] * light))),
+    Math.max(0, Math.min(255, Math.round(base[2] * light))),
   ];
 }
 
@@ -177,13 +184,18 @@ export function encodePng(width: number, height: number, rgba: Uint8Array): Buff
  * 3/4 view of a parsed OBJ. Orthographic, Y-up. The image is shaded from the
  * file's vertices and faces, not from the in-app three.js scene.
  */
-export function renderPreview(parsed: ParsedObj, width = 1400, height = 900): PreviewImage {
+export function renderPreview(
+  parsed: ParsedObj,
+  width = 1400,
+  height = 900,
+  view: 'front' | 'back' = 'back',
+): PreviewImage {
   if (parsed.vertices.length === 0 || parsed.faces.length === 0) {
     throw new Error('parsed OBJ has no faces to draw');
   }
 
   const center = centroid(parsed.vertices);
-  const back = normalize([0.72, 0.48, 1]);
+  const back = normalize(view === 'front' ? [0.72, 0.48, -1] : [0.72, 0.48, 1]);
   const right = normalize(cross([0, 1, 0], back));
   const up = cross(back, right);
 
@@ -222,7 +234,7 @@ export function renderPreview(parsed: ParsedObj, width = 1400, height = 900): Pr
 
   for (const face of parsed.faces) {
     const normal = faceNormal(parsed.vertices, face.verts);
-    const color = shade(normal);
+    const color = shade(normal, face.material);
     const idx = face.verts;
     for (let i = 1; i < idx.length - 1; i++) {
       drawTri(screen[idx[0]], screen[idx[i]], screen[idx[i + 1]], color, img, zbuf, width, height);

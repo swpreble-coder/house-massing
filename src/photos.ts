@@ -1,4 +1,5 @@
 import { formatNumber } from './geometry/box';
+import type { WallId } from './geometry/house';
 import {
   MEASURE_ROLES,
   collectMeasures,
@@ -6,6 +7,7 @@ import {
   fitContain,
   imagePointFromClient,
   isMeasureRole,
+  measureRect,
   mergeBoxDimensions,
   parseLengthFeet,
   pixelsToFeet,
@@ -18,10 +20,33 @@ import {
   type TraceShape,
 } from './measure/scale';
 
+const WALLS: readonly WallId[] = ['front', 'back', 'left', 'right'];
+
 interface Trace {
   id: string;
   shape: TraceShape;
   role: MeasureRole | null;
+  wall: WallId | null;
+}
+
+export interface TracedOpening {
+  traceId: string;
+  kind: 'window' | 'door';
+  wall: WallId;
+  width: number;
+  height: number;
+  offset: number;
+  sill: number;
+}
+
+export interface TraceUpdate {
+  box: BoxDimensions;
+  ridgeHeight?: number;
+  openings: TracedOpening[];
+}
+
+export interface PhotoController {
+  clearTrace(traceId: string): void;
 }
 
 interface Photo {
@@ -42,7 +67,7 @@ function required<T extends Element>(id: string): T {
   return node as unknown as T;
 }
 
-export function mountPhotos(onDimensions: (box: BoxDimensions) => void): void {
+export function mountPhotos(onChange: (update: TraceUpdate) => void): PhotoController {
   const fileInput = required<HTMLInputElement>('photos');
   const photoList = required<HTMLDivElement>('photo-list');
   const photoEmpty = required<HTMLParagraphElement>('photo-empty');
@@ -50,6 +75,7 @@ export function mountPhotos(onDimensions: (box: BoxDimensions) => void): void {
   const traceTitle = required<HTMLParagraphElement>('trace-title');
   const scaleButton = required<HTMLButtonElement>('mode-scale');
   const measureButton = required<HTMLButtonElement>('mode-measure');
+  const rectButton = required<HTMLButtonElement>('mode-rect');
   const scaleInput = required<HTMLInputElement>('scale-length');
   const applyButton = required<HTMLButtonElement>('apply-scale');
   const readout = required<HTMLParagraphElement>('scale-readout');
@@ -62,7 +88,7 @@ export function mountPhotos(onDimensions: (box: BoxDimensions) => void): void {
 
   const photos: Photo[] = [];
   let activeId: string | null = null;
-  let mode: 'scale' | 'measure' = 'scale';
+  let mode: 'scale' | 'measure' | 'rect' = 'scale';
   let draftStart: Point | null = null;
   let draftEnd: Point | null = null;
   let seq = 0;
@@ -84,11 +110,65 @@ export function mountPhotos(onDimensions: (box: BoxDimensions) => void): void {
   }
 
   function publish() {
-    onDimensions(
-      mergeBoxDimensions(
-        photos.map((photo) => collectMeasures(photo.traces, photoScale(photo))),
-      ),
-    );
+    const measured = photos.map((photo) => collectMeasures(photo.traces, photoScale(photo)));
+    let ridgeHeight: number | undefined;
+    for (const part of measured) {
+      if (part.ridgeHeight !== undefined) ridgeHeight = part.ridgeHeight;
+    }
+    onChange({
+      box: mergeBoxDimensions(measured),
+      ridgeHeight,
+      openings: tracedOpenings(),
+    });
+  }
+
+  function tracedOpenings(): TracedOpening[] {
+    const openings: TracedOpening[] = [];
+    for (const photo of photos) {
+      const scale = photoScale(photo);
+      if (scale === null) continue;
+      for (const trace of photo.traces) {
+        if ((trace.role !== 'window' && trace.role !== 'door') || !trace.wall) continue;
+        const spans = shapeSpans(trace.shape).map((pixels) => pixelsToFeet(pixels, scale));
+        let width = spans[0];
+        let height = spans.length > 1 ? spans[1] : spans[0];
+        let offset = 0;
+        let sill = 0;
+        if (trace.shape.kind === 'rect') {
+          const placed = measureRect(trace.shape, scale, originFor(photo, trace.wall));
+          width = placed.width;
+          height = placed.height;
+          offset = placed.offset ?? 0;
+          sill = placed.sill ?? 0;
+        }
+        if (trace.role === 'door') sill = 0;
+        openings.push({
+          traceId: trace.id,
+          kind: trace.role,
+          wall: trace.wall,
+          width,
+          height,
+          offset,
+          sill,
+        });
+      }
+    }
+    return openings;
+  }
+
+  function originFor(photo: Photo, wall: WallId) {
+    const horizontalRole = wall === 'left' || wall === 'right' ? 'depth' : 'width';
+    let horizontal: TraceShape | null = null;
+    let vertical: TraceShape | null = null;
+    for (const trace of photo.traces) {
+      if (trace.role === horizontalRole) horizontal = trace.shape;
+      if (trace.role === 'wall-height' || trace.role === 'eave') vertical = trace.shape;
+    }
+    if (!horizontal || !vertical) return null;
+    return {
+      leftX: Math.min(horizontal.a.x, horizontal.b.x),
+      groundY: Math.max(vertical.a.y, vertical.b.y),
+    };
   }
 
   function showError(message: string) {
@@ -152,7 +232,10 @@ export function mountPhotos(onDimensions: (box: BoxDimensions) => void): void {
     photoEmpty.hidden = photos.length > 0;
     scaleButton.setAttribute('aria-pressed', mode === 'scale' ? 'true' : 'false');
     measureButton.setAttribute('aria-pressed', mode === 'measure' ? 'true' : 'false');
-    measureButton.disabled = !photo || photo.referenceFeet === null;
+    rectButton.setAttribute('aria-pressed', mode === 'rect' ? 'true' : 'false');
+    const scaled = Boolean(photo && photo.referenceFeet !== null);
+    measureButton.disabled = !scaled;
+    rectButton.disabled = !scaled;
     if (!photo) return;
 
     traceTitle.textContent = photo.name;
@@ -167,7 +250,9 @@ export function mountPhotos(onDimensions: (box: BoxDimensions) => void): void {
     }
     traceHint.textContent = mode === 'scale'
       ? 'Drag a line over a known size, such as a 16 ft garage door or a 6\'8" front door.'
-      : 'Drag a line along an edge, then assign it. Head-on photos are the most accurate.';
+      : mode === 'rect'
+        ? 'Drag a rectangle around a window or a door, then assign the wall.'
+        : 'Drag a line along an edge, then assign it. Head-on photos are the most accurate.';
   }
 
   function renderThumbs() {
@@ -259,7 +344,21 @@ export function mountPhotos(onDimensions: (box: BoxDimensions) => void): void {
       drawShape(trace.shape, '#2f5d50', 'trace', lengthLabel(trace.shape, scale));
     }
     if (draftStart && draftEnd) {
-      addSvgLine(draftStart, draftEnd, mode === 'scale' ? '#c47b2b' : '#2f5d50', stroke, 'draft');
+      const color = mode === 'scale' ? '#c47b2b' : '#2f5d50';
+      if (mode === 'rect') {
+        const rect = document.createElementNS(SVG_NS, 'rect');
+        rect.setAttribute('x', String(Math.min(draftStart.x, draftEnd.x)));
+        rect.setAttribute('y', String(Math.min(draftStart.y, draftEnd.y)));
+        rect.setAttribute('width', String(Math.abs(draftEnd.x - draftStart.x)));
+        rect.setAttribute('height', String(Math.abs(draftEnd.y - draftStart.y)));
+        rect.setAttribute('fill', 'none');
+        rect.setAttribute('stroke', color);
+        rect.setAttribute('stroke-width', String(stroke));
+        rect.setAttribute('class', 'draft');
+        overlay.append(rect);
+      } else {
+        addSvgLine(draftStart, draftEnd, color, stroke, 'draft');
+      }
     }
   }
 
@@ -289,6 +388,8 @@ export function mountPhotos(onDimensions: (box: BoxDimensions) => void): void {
       select.value = trace.role ?? '';
       select.addEventListener('change', () => {
         trace.role = isMeasureRole(select.value) ? select.value : null;
+        if (trace.role !== 'window' && trace.role !== 'door') trace.wall = null;
+        else if (!trace.wall) trace.wall = 'front';
         publish();
         renderMeasures();
         renderOverlay();
@@ -303,11 +404,32 @@ export function mountPhotos(onDimensions: (box: BoxDimensions) => void): void {
         renderOverlay();
       });
       row.append(feet, select);
-      const role = MEASURE_ROLES.find((item) => item.id === trace.role);
-      if (role?.kind === 'later') {
+      if (trace.role === 'window' || trace.role === 'door') {
+        const wall = document.createElement('select');
+        wall.setAttribute('aria-label', `Wall for ${label}`);
+        for (const id of WALLS) {
+          const option = document.createElement('option');
+          option.value = id;
+          option.textContent = id[0].toUpperCase() + id.slice(1);
+          wall.append(option);
+        }
+        wall.value = trace.wall ?? 'front';
+        if (!trace.wall) trace.wall = 'front';
+        wall.addEventListener('change', () => {
+          trace.wall = wall.value as WallId;
+          publish();
+          renderMeasures();
+        });
+        row.append(wall);
+      } else if (trace.role === 'eave') {
         const note = document.createElement('span');
         note.className = 'later-note';
-        note.textContent = 'Kept for the roof and openings';
+        note.textContent = 'Sets the wall height';
+        row.append(note);
+      } else if (trace.role === 'ridge') {
+        const note = document.createElement('span');
+        note.className = 'later-note';
+        note.textContent = 'Sets the pitch';
         row.append(note);
       }
       row.append(remove);
@@ -364,8 +486,14 @@ export function mountPhotos(onDimensions: (box: BoxDimensions) => void): void {
       photo.reference = { kind: 'line', a, b };
       scaleError.hidden = true;
       if (photo.referenceFeet !== null) publish();
+    } else if (mode === 'rect') {
+      if (Math.abs(b.x - a.x) < 1 || Math.abs(b.y - a.y) < 1) {
+        renderOverlay();
+        return;
+      }
+      photo.traces.push({ id: nextId(), shape: { kind: 'rect', a, b }, role: null, wall: null });
     } else {
-      photo.traces.push({ id: nextId(), shape: { kind: 'line', a, b }, role: null });
+      photo.traces.push({ id: nextId(), shape: { kind: 'line', a, b }, role: null, wall: null });
     }
     renderChrome();
     renderMeasures();
@@ -433,6 +561,15 @@ export function mountPhotos(onDimensions: (box: BoxDimensions) => void): void {
     renderOverlay();
   });
 
+  rectButton.addEventListener('click', () => {
+    if (rectButton.disabled) return;
+    mode = 'rect';
+    draftStart = null;
+    draftEnd = null;
+    renderChrome();
+    renderOverlay();
+  });
+
   applyButton.addEventListener('click', applyScale);
   scaleInput.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter') return;
@@ -494,4 +631,21 @@ export function mountPhotos(onDimensions: (box: BoxDimensions) => void): void {
     renderOverlay();
   });
   observer.observe(stage);
+
+  return {
+    clearTrace(traceId: string) {
+      for (const photo of photos) {
+        const trace = photo.traces.find((item) => item.id === traceId);
+        if (!trace) continue;
+        trace.role = null;
+        trace.wall = null;
+        publish();
+        if (photo.id === activeId) {
+          renderMeasures();
+          renderOverlay();
+        }
+        return;
+      }
+    },
+  };
 }

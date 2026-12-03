@@ -4,42 +4,74 @@ How the massing model is built. The code follows this file.
 
 ## Units
 
-Scott types width, depth, and height in feet.
+Scott types sizes in feet.
 
 The OBJ is centimeters. 1 OBJ unit = 1 cm. Multiply feet by 30.48 (`CM_PER_FOOT` in `src/geometry/box.ts`).
 
-Up axis is Y.
+Up axis is Y. The plan is centered on the origin. The lowest point of the walls is on the ground (Y = 0).
 
 ## House
 
-Confirmed 2026-12-02. This replaces the earlier rule that a build was only a box, with no roof for now.
+Confirmed 2026-12-02. Every build includes the rooflines, windows, doors, and everything associated with the house.
 
-Every build includes the rooflines, windows, doors, and everything associated with the house itself.
+One OBJ object, named `house`. Structure Studios imports it as a single uneditable item and does not show the name. The roof and the openings are in that same file. MTL materials (`walls`, `roof`, `window`, `door`) tell them apart. The names are for the file only.
 
-The file this version writes is still the massing box below. Rooflines, windows, and doors are not generated yet. A photo trace can already be assigned to an eave, a ridge, a window, or a door. Those lengths stay on the trace for the next build.
+## Walls
 
-## Box
+Width runs along X, from -width/2 to width/2, then scaled to centimeters.
 
-Width, depth, and wall height build a single solid rectangular box (width x depth x height, feet).
+Depth runs along Z, from -depth/2 to depth/2, then scaled to centimeters.
 
-- Width runs along X, from -width/2 to width/2, then scaled to centimeters.
-- Depth runs along Z, from -depth/2 to depth/2, then scaled to centimeters.
-- Height runs along Y, from 0 to height, then scaled to centimeters.
-- The lowest point is on the ground (Y = 0). The plan is centered on the origin.
-- The solid is closed: 8 corners and 6 quad faces. Each face is counter-clockwise from the outside, and its normal points outward.
-- One object, named `house`. One material, `walls`, a flat color in the MTL file. The name is for the file only. Structure Studios does not show it.
+Wall height is the eave height at the wall line. See Roof for how that line meets the roof.
 
-A 30 ft wide × 12 ft high × 100 ft deep box is 914.4 × 365.76 × 3048 cm in X, Y, Z.
+A 30 ft wide × 12 ft eave × 100 ft deep house is 914.4 × 365.76 × 3048 cm at the walls, before the roof overhang.
 
-## Roof overhang
+## Roof
 
-Standard overhang = 1 ft (`STANDARD_OVERHANG_FT` in `src/geometry/box.ts`), still editable. Active as of 2026-12-02. Use it when the rooflines are built. It does not change the box this version writes.
+Proposed 2026-12-03, for Scott to confirm.
+
+The roof is built from planes.
+
+- **Gable.** Two slopes. The ridge runs along the width (X) or the depth (Z).
+- **Hip.** The same pitch on all four sides. The ridge runs along the longer side. A square plan comes to a point.
+- **Shed.** One slope. The high edge runs along the chosen ridge direction. It sits on the −X side when the ridge runs along the depth, and on the −Z side when the ridge runs along the width. The low wall is the wall height. The high side is wall height plus span × pitch.
+- **Flat.** A level lid. Pitch is not used. A gable, hip, or shed with pitch 0 is built as a flat roof.
+
+Pitch is rise per 12 of run. A traced ridge length, when assigned, is the ridge height from the ground and sets the pitch. The run is half the span across the ridge for a gable, half the shorter side for a hip, and the full span across the ridge for a shed.
+
+**Overhang.** Standard overhang is 1 ft (`STANDARD_OVERHANG_FT` in `src/geometry/box.ts`), still editable, including 0.
+
+**Plane convention (proposed).** Wall height is the eave height where the roof plane meets the wall line. The plane passes through that line and extends outward by the overhang, dropping by overhang × pitch. The outer eave edge is at `wall height − overhang × pitch`.
+
+Example. Walls 30 ft wide, 100 ft deep, 12 ft high. Gable 6/12 with the ridge along the 100 ft depth. Overhang 1 ft.
+
+- Half-span is 15 ft. Ridge height is 12 + 15 × 0.5 = 19.5 ft.
+- Eave edge is 12 − 1 × 0.5 = 11.5 ft.
+- Overall size is 32 ft in X, 102 ft in Z, 19.5 ft at the ridge.
+
+**Thickness (proposed).** A zero-thickness overhang is not a closed solid. The outer surface is the roof plane. The soffit is that plane dropped 4 inches vertically (`ROOF_THICKNESS_FT` = 1/3 in `src/geometry/house.ts`). Over the rooms the attic is part of the solid, so there is no soffit inside the walls. The visible wall meets the soffit, 4 inches below the wall-top line. A fascia closes the outer edge. With overhang 0 there is no fascia and no soffit; the walls run up to the roof plane.
+
+An overhang that would put the outer soffit through the ground is rejected.
+
+## Windows and doors
+
+Proposed 2026-12-03, for Scott to confirm.
+
+An opening is a rectangle on one wall: front (−Z), back (+Z), left (−X), or right (+X).
+
+- Width and height are the sides of the rectangle.
+- Offset is the distance from the left corner as you stand outside the wall. On a head-on photo, the left of the picture is that corner, once the same photo has a width line (front or back) or a depth line (left or right). The ground is the bottom of the wall-height or eave line on that photo.
+- Sill is the height of the bottom above the ground. A door's sill is 0.
+
+They can be traced or typed. The list stays editable. The preview updates before export. An opening that does not sit inside its wall, below the eave line, is left out of the file until the numbers fit.
+
+**Mesh (proposed).** The opening is not cut out of the wall. Cutting a hole needs a much larger mesh, and Structure Studios would not show the piece as a separate named object anyway. Each opening is its own closed box, 4 inches thick: 1 inch sunk into the wall and 3 inches proud of it (`PANEL_EMBED_FT` = 1/12, `PANEL_PROTRUDE_FT` = 3/12). Windows use the MTL color `window`. Doors use `door`. The box is the smallest closed shape that still reads against the wall.
 
 ## Photo scale
 
 Photo scale: each photo is scaled by one known reference length drawn on it; traced lengths are measured in that photo's feet-per-pixel. Assumes a head-on photo.
 
-A traced line has one length. A traced rectangle has a horizontal span and a vertical span, which is what a window or a door opening needs. Width, depth, wall height, eave, and ridge read a single length (the line, or the longer side of a rectangle).
+A traced line has one length. A traced rectangle has a horizontal span and a vertical span. Width, depth, wall height, eave, and ridge read a single length (the line, or the longer side of a rectangle). Eave sets the wall height. Ridge sets the ridge height, and from that the pitch. A rectangle assigned as a window or a door also keeps its place on the wall, as above.
 
 ## Structure Studios import notes
 
@@ -47,7 +79,7 @@ Confirmed 2026-12-02: OBJ in centimeters, Y-up, imports at correct scale.
 
 Scott imported a centimeter file (1 unit = 1 cm, feet × 30.48), Y-up. A 30 ft width came in at the correct scale.
 
-Confirmed 2026-12-02: the OBJ imports as a single uneditable item. The OBJ object/group name is not shown. Per-part names in the OBJ are not visible to Scott in Structure Studios. Keep sensible names anyway (they are harmless), but do not rely on them.
+Confirmed 2026-12-02: the OBJ imports as a single uneditable item. The OBJ object/group name is not shown. Per-part names in the OBJ are not visible to Scott in Structure Studios. Keep sensible names anyway (they are harmless), but do not rely on them. Roof and openings have to be in the same house file; the MTL colors are what make them readable.
 
 A hand-made OBJ written in feet (32 units wide) had come in about 13 inches wide. 32 cm is 12.6 inches, which matches an importer that reads OBJ units as centimeters.
 
