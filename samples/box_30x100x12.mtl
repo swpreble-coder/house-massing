@@ -1,0 +1,7 @@
+# Flat wall color for the house box
+newmtl walls
+Ka 0.2 0.19 0.17
+Kd 0.86 0.83 0.76
+Ks 0 0 0
+d 1
+illum 1

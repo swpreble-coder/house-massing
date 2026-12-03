@@ -1,0 +1,204 @@
+:root {
+  color: #1c1b19;
+  background: #efece6;
+  font-family: Ubuntu, "Segoe UI", sans-serif;
+  line-height: 1.4;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+}
+
+header {
+  padding: 20px 24px 8px;
+}
+
+h1 {
+  margin: 0;
+  font-size: 1.45rem;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+header p,
+.note,
+.photo-note,
+.view-caption {
+  margin: 4px 0 0;
+  color: #5e5a54;
+  font-size: 0.92rem;
+}
+
+main {
+  display: grid;
+  grid-template-columns: 280px 240px minmax(0, 1fr);
+  gap: 16px;
+  padding: 12px 24px 24px;
+  align-items: stretch;
+  min-height: calc(100vh - 84px);
+}
+
+.panel {
+  background: #f7f6f3;
+  border: 1px solid #ddd6cb;
+  border-radius: 10px;
+  padding: 16px;
+}
+
+form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+input,
+select,
+button {
+  font: inherit;
+}
+
+input,
+select {
+  font-weight: 450;
+  padding: 8px 10px;
+  border: 1px solid #cfc6b8;
+  border-radius: 6px;
+  background: #fff;
+  color: inherit;
+}
+
+button {
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: #2f5d50;
+  color: #f7f6f3;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+button:disabled {
+  background: #b7b1a6;
+  cursor: not-allowed;
+}
+
+.file-button {
+  display: inline-block;
+  background: #fff;
+  color: #1c1b19;
+  border: 1px solid #cfc6b8;
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.file-button input {
+  display: none;
+}
+
+.photos h2 {
+  margin: 0 0 6px;
+  font-size: 1rem;
+}
+
+#photo-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+figure {
+  margin: 0;
+}
+
+figure img {
+  width: 100%;
+  max-height: 140px;
+  object-fit: contain;
+  background: #fff;
+  border: 1px solid #ddd6cb;
+  border-radius: 6px;
+}
+
+figcaption {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: center;
+  margin-top: 4px;
+  font-size: 0.78rem;
+  color: #5e5a54;
+}
+
+figcaption span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+figcaption button {
+  padding: 2px 8px;
+  background: transparent;
+  color: #5e5a54;
+  border: 1px solid #cfc6b8;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.empty {
+  margin: 12px 0 0;
+  color: #8a847b;
+  font-size: 0.86rem;
+}
+
+.view {
+  display: flex;
+  flex-direction: column;
+  min-height: 520px;
+  height: 100%;
+  padding: 0;
+  overflow: hidden;
+}
+
+.view-caption {
+  padding: 10px 12px 0;
+}
+
+#viewport {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 420px;
+  background: #e6eaec;
+  overflow: hidden;
+}
+
+#viewport canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+@media (max-width: 960px) {
+  main {
+    grid-template-columns: 1fr;
+  }
+
+  .view {
+    min-height: 420px;
+  }
+}

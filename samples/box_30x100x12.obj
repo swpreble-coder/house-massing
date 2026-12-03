@@ -1,0 +1,27 @@
+# House massing box
+# Dimensions: 30 x 100 x 12 ft (width x depth x height)
+# OBJ unit: centimeters (1 ft = 30.48 cm)
+# Up axis: Y
+mtllib box_30x100x12.mtl
+o house
+v -457.2 0 -1524
+v 457.2 0 -1524
+v 457.2 0 1524
+v -457.2 0 1524
+v -457.2 365.76 -1524
+v 457.2 365.76 -1524
+v 457.2 365.76 1524
+v -457.2 365.76 1524
+vn 0 -1 0
+vn 0 1 0
+vn 1 0 0
+vn -1 0 0
+vn 0 0 1
+vn 0 0 -1
+usemtl walls
+f 1//1 2//1 3//1 4//1
+f 5//2 8//2 7//2 6//2
+f 2//3 6//3 7//3 3//3
+f 1//4 4//4 8//4 5//4
+f 4//5 3//5 7//5 8//5
+f 1//6 5//6 6//6 2//6
