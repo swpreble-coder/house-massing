@@ -5,6 +5,12 @@ export type Vec3 = [number, number, number];
 /** OBJ centimeters per foot. The only scale factor. */
 export const CM_PER_FOOT = 30.48;
 
+/**
+ * Standard roof overhang in feet. Active since 2026-12-02.
+ * The box this file writes does not include the roof yet.
+ */
+export const STANDARD_OVERHANG_FT = 1;
+
 export const DEFAULT_BOX = {
   width: 30,
   depth: 100,

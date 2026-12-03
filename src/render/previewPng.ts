@@ -151,7 +151,7 @@ function chunk(type: string, data: Buffer): Buffer {
   return Buffer.concat([len, name, data, crc]);
 }
 
-function encodePng(width: number, height: number, rgba: Uint8Array): Buffer {
+export function encodePng(width: number, height: number, rgba: Uint8Array): Buffer {
   const stride = width * 4;
   const raw = Buffer.alloc((stride + 1) * height);
   for (let y = 0; y < height; y++) {

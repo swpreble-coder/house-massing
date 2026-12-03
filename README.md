@@ -2,7 +2,9 @@
 
 A one-page tool that turns foot measurements into a solid box and downloads an OBJ for Structure Studios.
 
-You type width, depth, and height in feet. The file is centimeters (1 foot = 30.48 cm) and Y-up. Reference photos stay in the browser.
+You type width, depth, and height in feet, or you scale a photo and trace those lengths. The file is centimeters (1 foot = 30.48 cm) and Y-up. Photos stay in the browser.
+
+Add a front or side photo. Drag a line over something of known size and enter that length in feet, including feet and inches such as 6'8". Then drag a line for the width, the wall height, or the depth and assign it. Head-on photos are the most accurate. The page does not correct perspective. Eave, ridge, window, and door can be tagged on a line for the next build. This download is still the box.
 
 ## Run locally
 
@@ -17,6 +19,7 @@ Open the URL Vite prints.
 
 ```sh
 npm test
+npm run test:e2e
 ```
 
 Regenerate the sample and the preview image:

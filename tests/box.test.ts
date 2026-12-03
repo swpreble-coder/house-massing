@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CM_PER_FOOT,
   DEFAULT_BOX,
+  STANDARD_OVERHANG_FT,
   buildBox,
   cross,
   dot,
@@ -159,8 +160,9 @@ describe('30 x 100 x 12 ft box', () => {
 });
 
 describe('scale', () => {
-  it('uses 30.48 cm per foot', () => {
+  it('uses 30.48 cm per foot and the active 1 ft overhang', () => {
     expect(CM_PER_FOOT).toBe(30.48);
+    expect(STANDARD_OVERHANG_FT).toBe(1);
     const parsed = parseObj(toObj(buildBox(10, 20, 8), 'house.mtl'));
     const { min, size } = bounds(parsed.vertices);
     expect(size[0]).toBeCloseTo(304.8, 4);
