@@ -163,6 +163,27 @@ export function eaveEdgeHeight(spec: HouseSpec): number {
   return spec.height - spec.overhang * slope(spec);
 }
 
+/**
+ * Roof surface height, in feet, at a point in the wing's own plan.
+ * The origin is the wing center. Null when the point is outside the roof, including the overhang.
+ */
+export function roofHeightAt(spec: HouseSpec, x: number, z: number): number | null {
+  if (effectiveRidge(spec) === 'x') return roofHeightAlongZ(swapSpec(spec), z, x);
+  return roofHeightAlongZ(spec, x, z);
+}
+
+/** Highest roof surface over a local axis-aligned rectangle. Null when the rectangle misses the roof. */
+export function maxRoofHeight(
+  spec: HouseSpec,
+  x0: number,
+  x1: number,
+  z0: number,
+  z1: number,
+): number | null {
+  if (effectiveRidge(spec) === 'x') return maxRoofAlongZ(swapSpec(spec), z0, z1, x0, x1);
+  return maxRoofAlongZ(spec, x0, x1, z0, z1);
+}
+
 /** Axis-aligned bounds of the roof surface and walls, in feet. */
 export function houseExtents(spec: HouseSpec): { min: Vec3; max: Vec3 } {
   const o = spec.overhang;
@@ -223,6 +244,39 @@ class Builder {
 function slope(spec: Pick<HouseSpec, 'roof' | 'pitch'>): number {
   if (spec.roof === 'flat') return 0;
   return risePerRun(spec.pitch);
+}
+
+function roofHeightAlongZ(spec: HouseSpec, x: number, z: number): number | null {
+  const { width: w, depth: d, height: h, overhang: o } = spec;
+  if (x < -w / 2 - o - 1e-8 || x > w / 2 + o + 1e-8) return null;
+  if (z < -d / 2 - o - 1e-8 || z > d / 2 + o + 1e-8) return null;
+  const p = slope(spec);
+  if (spec.roof === 'flat' || p === 0) return h;
+  if (spec.roof === 'shed') return h + (w / 2 - x) * p;
+  if (spec.roof === 'gable') return h + (w / 2 - Math.abs(x)) * p;
+  const inset = Math.min(w / 2 - Math.abs(x), d / 2 - Math.abs(z));
+  return h + inset * p;
+}
+
+function intervalDistance(origin: number, a: number, b: number): number {
+  if (origin < a) return a - origin;
+  if (origin > b) return origin - b;
+  return 0;
+}
+
+function maxRoofAlongZ(spec: HouseSpec, x0: number, x1: number, z0: number, z1: number): number | null {
+  const { width: w, depth: d, height: h, overhang: o } = spec;
+  const rx0 = Math.max(Math.min(x0, x1), -w / 2 - o);
+  const rx1 = Math.min(Math.max(x0, x1), w / 2 + o);
+  const rz0 = Math.max(Math.min(z0, z1), -d / 2 - o);
+  const rz1 = Math.min(Math.max(z0, z1), d / 2 + o);
+  if (rx1 < rx0 - 1e-8 || rz1 < rz0 - 1e-8) return null;
+  const p = slope(spec);
+  if (spec.roof === 'flat' || p === 0) return h;
+  if (spec.roof === 'shed') return h + (w / 2 - rx0) * p;
+  if (spec.roof === 'gable') return h + (w / 2 - intervalDistance(0, rx0, rx1)) * p;
+  const inset = Math.min(w / 2 - intervalDistance(0, rx0, rx1), d / 2 - intervalDistance(0, rz0, rz1));
+  return h + inset * p;
 }
 
 function round(n: number): number {
@@ -1005,7 +1059,7 @@ export function toHouseObj(mesh: HouseMesh, mtllib: string): string {
 }
 
 /** Centimeters, rounded to 0.0001 cm so 1/3 ft does not print as 355.6000001. */
-function fmtCm(n: number): string {
+export function fmtCm(n: number): string {
   if (!Number.isFinite(n)) throw new Error('non-finite coordinate');
   const rounded = Math.round(n * 1e4) / 1e4;
   if (rounded === 0) return '0';

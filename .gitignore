@@ -15,6 +15,7 @@ reference-photos/
 *.jpg
 *.jpeg
 *.png
+!samples/previews/*.png
 *.webp
 *.gif
 *.heic
