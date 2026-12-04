@@ -87,6 +87,36 @@ Whether the importer flips winding: unknown.
 
 Confirmed 2026-12-04: Scott imported `samples/house_30x100x12_gable.obj`. It imported as it should, with the roof, windows, and doors at the correct scale.
 
+## Wings
+
+Proposed 2026-12-04. Awaiting Scott's confirmation.
+
+A house is a list of wings. Each wing is a box with a width, a depth, a wall height, and a plan offset. Each wing has its own roof. The roof is a gable, a hip, a shed, or a flat lid, with its own pitch and its own ridge direction, plus the standard 1 ft overhang.
+
+Wings may overlap. Where two roofs cross, the valley is the line where the surfaces meet. Keep both solids. Do not cut them with a boolean. Structure Studios imports the whole file as one solid item.
+
+A cross gable is a wing whose ridge runs perpendicular to the main roof.
+
+The overall wall footprint does not count overhangs or decks. That footprint is what a typed width and depth measure. The plan is centered on the origin, and the base of the walls is at Y = 0.
+
+A house with one wing and no chimney or deck is still one OBJ object named `house`. That keeps the confirmed sample unchanged. Added wings, chimneys, and decks use object names such as `wing_main`, `roof_main`, `chimney_1`, `deck_upper`, `posts_upper`, and `railing_upper`. The names are for the file. Structure Studios does not show them.
+
+## Chimney
+
+Proposed 2026-12-04. Awaiting Scott's confirmation.
+
+A chimney is a rectangular box. It starts at the ground and stops 3 ft above the highest roof surface under its footprint. The 3 ft clearance is editable. The chimney uses the MTL color `chimney`, a brick color.
+
+## Decks and porches
+
+Proposed 2026-12-04. Awaiting Scott's confirmation.
+
+A deck or a porch is a flat slab 1 ft thick. The top of the slab is at a set floor height. Square posts, or round columns, run from the ground up to the slab. A round column is a cylinder with 12 to 16 sides. The posts are about 8 ft apart. A railing is a band 3 ft tall, modeled as a thin box about 2 in thick, along the open edges.
+
+Decks can stack. An upper deck can be the roof of a covered patio below. The slab uses the MTL color `deck`. The posts use `post`. The railing uses `railing`.
+
+A window or a door still belongs to one wing's wall.
+
 ## Later
 
 Not a rule. More complex roofs (intersecting wings, valleys, dormers) may need refining later.
