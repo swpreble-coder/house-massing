@@ -1,21 +1,33 @@
-import { CM_PER_FOOT, formatNumber } from './geometry/box';
+import { CM_PER_FOOT, STANDARD_OVERHANG_FT, formatNumber } from './geometry/box';
 import {
-  SAMPLE_HOUSE,
-  buildHouse,
   eaveEdgeHeight,
   effectiveRidge,
   houseExtents,
   openingFits,
   pitchFromRidge,
   ridgeHeightOf,
-  toHouseMtl,
-  toHouseObj,
+  SAMPLE_HOUSE,
   type HouseSpec,
   type OpeningSpec,
   type RidgeAxis,
   type RoofType,
   type WallId,
 } from './geometry/house';
+import {
+  CHIMNEY_RISE_FT,
+  DECK_THICKNESS_FT,
+  RAILING_HEIGHT_FT,
+  buildMassing,
+  isPlainHouse,
+  meshBounds,
+  toMassingMtl,
+  toMassingObj,
+  wallFootprint,
+  type DeckEdge,
+  type MassingSpec,
+  type PostKind,
+  type WingSpec,
+} from './geometry/massing';
 import { formatFeet, type BoxDimensions } from './measure/scale';
 import { mountPhotos, type TraceUpdate, type TracedOpening } from './photos';
 import { mountPreview } from './preview';
@@ -33,21 +45,26 @@ const roofSelect = required<HTMLSelectElement>('roof');
 const pitchInput = required<HTMLInputElement>('pitch');
 const ridgeSelect = required<HTMLSelectElement>('ridge');
 const overhangInput = required<HTMLInputElement>('overhang');
+const planXInput = required<HTMLInputElement>('plan-x');
+const planZInput = required<HTMLInputElement>('plan-z');
+const nameInput = required<HTMLInputElement>('part-name');
+const riseInput = required<HTMLInputElement>('rise');
+const floorInput = required<HTMLInputElement>('floor');
+const postKindSelect = required<HTMLSelectElement>('post-kind');
+const postSizeInput = required<HTMLInputElement>('post-size');
+const spacingInput = required<HTMLInputElement>('spacing');
 const roofReadout = required<HTMLParagraphElement>('roof-readout');
 const openingList = required<HTMLDivElement>('opening-list');
+const partList = required<HTMLDivElement>('part-list');
 const exportNote = required<HTMLParagraphElement>('export-note');
 const formError = required<HTMLParagraphElement>('form-error');
 const exportButton = required<HTMLButtonElement>('export');
+const removeButton = required<HTMLButtonElement>('remove-part');
 const viewCaption = required<HTMLParagraphElement>('view-caption');
 const form = required<HTMLFormElement>('dims');
-
-widthInput.value = String(SAMPLE_HOUSE.width);
-depthInput.value = String(SAMPLE_HOUSE.depth);
-heightInput.value = String(SAMPLE_HOUSE.height);
-roofSelect.value = SAMPLE_HOUSE.roof;
-pitchInput.value = String(SAMPLE_HOUSE.pitch);
-ridgeSelect.value = SAMPLE_HOUSE.ridge;
-overhangInput.value = String(SAMPLE_HOUSE.overhang);
+const railInputs = Object.fromEntries(
+  [...document.querySelectorAll<HTMLInputElement>('#rail-field .rail')].map((input) => [input.value, input]),
+) as Record<DeckEdge, HTMLInputElement>;
 
 const preview = mountPreview(required<HTMLDivElement>('viewport'));
 const inputs = { width: widthInput, depth: depthInput, height: heightInput };
@@ -61,11 +78,67 @@ interface OpeningRow extends OpeningSpec {
   pinned: boolean;
 }
 
-const rows: OpeningRow[] = SAMPLE_HOUSE.openings.map((opening) => ({
-  ...opening,
-  id: nextId(),
-  pinned: false,
-}));
+interface WingModel {
+  id: string;
+  name: string;
+  x: number;
+  z: number;
+  width: number;
+  depth: number;
+  height: number;
+  roof: RoofType;
+  pitch: number;
+  ridge: RidgeAxis;
+  overhang: number;
+  openings: OpeningRow[];
+}
+
+interface ChimneyModel {
+  id: string;
+  name: string;
+  x: number;
+  z: number;
+  width: number;
+  depth: number;
+  rise: number;
+}
+
+interface DeckModel {
+  id: string;
+  name: string;
+  x: number;
+  z: number;
+  width: number;
+  depth: number;
+  floor: number;
+  posts: PostKind;
+  post: number;
+  spacing: number;
+  rails: DeckEdge[];
+}
+
+type PartKind = 'wing' | 'chimney' | 'deck';
+
+const wings: WingModel[] = [
+  {
+    id: nextId(),
+    name: 'main',
+    x: 0,
+    z: 0,
+    width: SAMPLE_HOUSE.width,
+    depth: SAMPLE_HOUSE.depth,
+    height: SAMPLE_HOUSE.height,
+    roof: SAMPLE_HOUSE.roof,
+    pitch: SAMPLE_HOUSE.pitch,
+    ridge: SAMPLE_HOUSE.ridge,
+    overhang: SAMPLE_HOUSE.overhang,
+    openings: SAMPLE_HOUSE.openings.map((opening) => ({ ...opening, id: nextId(), pinned: false })),
+  },
+];
+const chimneys: ChimneyModel[] = [];
+const decks: DeckModel[] = [];
+let selection: { kind: PartKind; id: string } = { kind: 'wing', id: wings[0].id };
+let rows: OpeningRow[] = wings[0].openings;
 
 function nextId(): string {
   seq += 1;
@@ -84,80 +157,303 @@ function readNonNegative(input: HTMLInputElement): number | null {
   return value;
 }
 
-function currentSpec(): HouseSpec | null {
+function readFinite(input: HTMLInputElement): number | null {
+  const value = Number(input.value);
+  if (!Number.isFinite(value)) return null;
+  return value;
+}
+
+function partName(fallback: string): string {
+  return nameInput.value.trim() || fallback;
+}
+
+function selectedWing(): WingModel {
+  return wings.find((wing) => wing.id === selection.id) ?? wings[0];
+}
+
+function asHouse(wing: WingModel): HouseSpec {
+  return {
+    width: wing.width,
+    depth: wing.depth,
+    height: wing.height,
+    roof: wing.roof,
+    pitch: wing.pitch,
+    ridge: wing.ridge,
+    overhang: wing.overhang,
+    openings: wing.openings.map((row) => ({
+      kind: row.kind,
+      wall: row.wall,
+      offset: row.offset,
+      sill: row.kind === 'door' ? 0 : row.sill,
+      width: row.width,
+      height: row.height,
+    })),
+  };
+}
+
+function wingSpec(wing: WingModel): WingSpec {
+  return { name: wing.name, x: wing.x, z: wing.z, ...asHouse(wing) };
+}
+
+function massingFromModels(): MassingSpec {
+  return {
+    wings: wings.map(wingSpec),
+    chimneys: chimneys.map((chimney) => ({
+      name: chimney.name,
+      x: chimney.x,
+      z: chimney.z,
+      width: chimney.width,
+      depth: chimney.depth,
+      rise: chimney.rise,
+    })),
+    decks: decks.map((deck) => ({
+      name: deck.name,
+      x: deck.x,
+      z: deck.z,
+      width: deck.width,
+      depth: deck.depth,
+      floor: deck.floor,
+      posts: deck.posts,
+      post: deck.post,
+      spacing: deck.spacing,
+      rails: deck.rails,
+    })),
+  };
+}
+
+function pullForm(): string | null {
+  const x = readFinite(planXInput);
+  const z = readFinite(planZInput);
   const width = readPositive(widthInput);
   const depth = readPositive(depthInput);
+  if (x === null || z === null) return 'Enter a plan position.';
+  if (width === null || depth === null) return 'Enter a width and depth greater than zero.';
+  if (selection.kind === 'wing') return pullWing(x, z, width, depth);
+  if (selection.kind === 'chimney') return pullChimney(x, z, width, depth);
+  return pullDeck(x, z, width, depth);
+}
+
+function pullWing(x: number, z: number, width: number, depth: number): string | null {
   const height = readPositive(heightInput);
   const overhang = readNonNegative(overhangInput);
   const pitch = readNonNegative(pitchInput);
-  if (width === null || depth === null || height === null || overhang === null || pitch === null) return null;
+  if (height === null || overhang === null || pitch === null) {
+    return 'Enter a width, depth, and wall height greater than zero.';
+  }
+  const wing = selectedWing();
   const roof = roofSelect.value as RoofType;
-  const spec: HouseSpec = {
-    width,
-    depth,
-    height,
-    roof,
-    pitch,
-    ridge: ridgeSelect.value as RidgeAxis,
-    overhang,
-    openings: rows.map(({ kind, wall, offset, sill, width: openingWidth, height: openingHeight }) => ({
-      kind,
-      wall,
-      offset,
-      sill: kind === 'door' ? 0 : sill,
-      width: openingWidth,
-      height: openingHeight,
-    })),
+  wing.name = partName('wing');
+  wing.x = x;
+  wing.z = z;
+  wing.width = width;
+  wing.depth = depth;
+  wing.height = height;
+  wing.roof = roof;
+  wing.pitch = pitch;
+  wing.overhang = overhang;
+  wing.ridge = ridgeSelect.value as RidgeAxis;
+  if (roof === 'hip') wing.ridge = effectiveRidge(asHouse(wing));
+  ridgeSelect.value = wing.ridge;
+  return null;
+}
+
+function pullChimney(x: number, z: number, width: number, depth: number): string | null {
+  const rise = readNonNegative(riseInput);
+  if (rise === null) return 'Enter how far the chimney rises above the roof.';
+  const chimney = chimneys.find((item) => item.id === selection.id);
+  if (!chimney) return 'Choose a chimney.';
+  chimney.name = partName('1');
+  chimney.x = x;
+  chimney.z = z;
+  chimney.width = width;
+  chimney.depth = depth;
+  chimney.rise = rise;
+  return null;
+}
+
+function pullDeck(x: number, z: number, width: number, depth: number): string | null {
+  const floor = readPositive(floorInput);
+  const post = readPositive(postSizeInput);
+  const spacing = readPositive(spacingInput);
+  if (floor === null) return 'Enter a floor height greater than zero.';
+  if (post === null || spacing === null) return 'Enter a post size and spacing greater than zero.';
+  const deck = decks.find((item) => item.id === selection.id);
+  if (!deck) return 'Choose a deck.';
+  deck.name = partName('deck');
+  deck.x = x;
+  deck.z = z;
+  deck.width = width;
+  deck.depth = depth;
+  deck.floor = floor;
+  deck.posts = postKindSelect.value === 'round' ? 'round' : 'square';
+  deck.post = post;
+  deck.spacing = spacing;
+  deck.rails = (['front', 'back', 'left', 'right'] as const).filter((edge) => railInputs[edge].checked);
+  return null;
+}
+
+function showFields(kind: PartKind) {
+  const wing = kind === 'wing';
+  const chimney = kind === 'chimney';
+  const deck = kind === 'deck';
+  const fields: [string, boolean][] = [
+    ['height-field', wing],
+    ['roof-field', wing],
+    ['pitch-field', wing],
+    ['ridge-field', wing],
+    ['overhang-field', wing],
+    ['openings', wing],
+    ['rise-field', chimney],
+    ['floor-field', deck],
+    ['post-kind-field', deck],
+    ['post-size-field', deck],
+    ['spacing-field', deck],
+    ['rail-field', deck],
+  ];
+  for (const [id, on] of fields) required<HTMLElement>(id).hidden = !on;
+}
+
+function loadForm() {
+  if (selection.kind === 'wing') {
+    const wing = selectedWing();
+    nameInput.value = wing.name;
+    planXInput.value = formatFeet(wing.x);
+    planZInput.value = formatFeet(wing.z);
+    widthInput.value = formatFeet(wing.width);
+    depthInput.value = formatFeet(wing.depth);
+    heightInput.value = formatFeet(wing.height);
+    roofSelect.value = wing.roof;
+    pitchInput.value = formatFeet(wing.pitch);
+    ridgeSelect.value = wing.ridge;
+    overhangInput.value = formatFeet(wing.overhang);
+    return;
+  }
+  if (selection.kind === 'chimney') {
+    const chimney = chimneys.find((item) => item.id === selection.id) ?? chimneys[0];
+    nameInput.value = chimney.name;
+    planXInput.value = formatFeet(chimney.x);
+    planZInput.value = formatFeet(chimney.z);
+    widthInput.value = formatFeet(chimney.width);
+    depthInput.value = formatFeet(chimney.depth);
+    riseInput.value = formatFeet(chimney.rise);
+    return;
+  }
+  const deck = decks.find((item) => item.id === selection.id) ?? decks[0];
+  nameInput.value = deck.name;
+  planXInput.value = formatFeet(deck.x);
+  planZInput.value = formatFeet(deck.z);
+  widthInput.value = formatFeet(deck.width);
+  depthInput.value = formatFeet(deck.depth);
+  floorInput.value = formatFeet(deck.floor);
+  postKindSelect.value = deck.posts;
+  postSizeInput.value = formatFeet(deck.post);
+  spacingInput.value = formatFeet(deck.spacing);
+  for (const edge of ['front', 'back', 'left', 'right'] as const) {
+    railInputs[edge].checked = deck.rails.includes(edge);
+  }
+}
+
+function select(kind: PartKind, id: string) {
+  selection = { kind, id };
+  if (kind === 'wing') {
+    rows = selectedWing().openings;
+    renderOpenings();
+  }
+  loadForm();
+  refresh();
+}
+
+function renderParts() {
+  partList.replaceChildren();
+  const add = (kind: PartKind, id: string, label: string) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'part-select';
+    button.textContent = label;
+    button.setAttribute('aria-pressed', String(selection.kind === kind && selection.id === id));
+    button.addEventListener('click', () => select(kind, id));
+    partList.append(button);
   };
-  if (roof === 'hip') spec.ridge = effectiveRidge(spec);
-  return spec;
+  for (const wing of wings) add('wing', wing.id, `Wing ${wing.name}`);
+  for (const chimney of chimneys) add('chimney', chimney.id, `Chimney ${chimney.name}`);
+  for (const deck of decks) add('deck', deck.id, `Deck ${deck.name}`);
+  removeButton.disabled = selection.kind === 'wing' && wings.length === 1;
 }
 
 function refresh() {
-  const spec = currentSpec();
-  const ready = spec !== null;
-  formError.hidden = ready;
-  exportButton.disabled = !ready;
-  pitchInput.disabled = spec?.roof === 'flat';
-  ridgeSelect.disabled = spec?.roof === 'flat' || spec?.roof === 'hip';
-  if (spec?.roof === 'hip') ridgeSelect.value = spec.ridge;
-  if (!ready || spec === null) {
-    if (!ready) formError.textContent = 'Enter a width, depth, and wall height greater than zero.';
-    return;
+  showFields(selection.kind);
+  if (selection.kind === 'wing') {
+    pitchInput.disabled = roofSelect.value === 'flat';
+    ridgeSelect.disabled = roofSelect.value === 'flat' || roofSelect.value === 'hip';
   }
-
-  let mesh;
-  try {
-    mesh = buildHouse(spec);
-  } catch (error) {
+  const error = pullForm();
+  renderParts();
+  if (error) {
     formError.hidden = false;
-    formError.textContent = error instanceof Error ? error.message : 'The house could not be built.';
+    formError.textContent = error;
     exportButton.disabled = true;
     return;
   }
 
-  const extent = houseExtents(spec);
-  const sizeX = (extent.max[0] - extent.min[0]) * CM_PER_FOOT;
-  const sizeY = (extent.max[1] - extent.min[1]) * CM_PER_FOOT;
-  const sizeZ = (extent.max[2] - extent.min[2]) * CM_PER_FOOT;
-  const roofName = spec.roof === 'flat' ? 'flat roof' : `${formatNumber(spec.pitch)}/12 ${spec.roof}`;
-  exportNote.textContent = `Walls ${formatNumber(spec.width)} × ${formatNumber(spec.depth)} × ${formatNumber(spec.height)} ft. OBJ overall ${formatNumber(sizeX)} × ${formatNumber(sizeY)} × ${formatNumber(sizeZ)} cm (width × height × depth), Y-up.`;
-  viewCaption.textContent = `${formatNumber(spec.width)} ft wide × ${formatNumber(spec.depth)} ft deep × ${formatNumber(spec.height)} ft walls, ${roofName}`;
-  const ridgeNote = spec.roof === 'hip' ? ' Hip ridge runs along the longer side.' : '';
-  const skipped = mesh.skipped.length
-    ? ` ${mesh.skipped.length} opening${mesh.skipped.length === 1 ? '' : 's'} sit outside a wall and are left out.`
-    : '';
-  roofReadout.textContent = `Ridge ${formatNumber(ridgeHeightOf(spec))} ft. Eave edge ${formatNumber(eaveEdgeHeight(spec))} ft.${ridgeNote}${skipped}`;
-  markOpenings(spec);
-  preview.setHouse(spec);
+  const spec = massingFromModels();
+  let mesh;
+  try {
+    mesh = buildMassing(spec);
+  } catch (caught) {
+    formError.hidden = false;
+    formError.textContent = caught instanceof Error ? caught.message : 'The house could not be built.';
+    exportButton.disabled = true;
+    return;
+  }
+
+  formError.hidden = true;
+  exportButton.disabled = false;
+  const bounds = meshBounds(mesh.vertices);
+  const sizeX = (bounds.max[0] - bounds.min[0]) * CM_PER_FOOT;
+  const sizeY = (bounds.max[1] - bounds.min[1]) * CM_PER_FOOT;
+  const sizeZ = (bounds.max[2] - bounds.min[2]) * CM_PER_FOOT;
+  if (isPlainHouse(spec)) {
+    const wing = spec.wings[0];
+    const extent = houseExtents(wing);
+    const plainX = (extent.max[0] - extent.min[0]) * CM_PER_FOOT;
+    const plainY = (extent.max[1] - extent.min[1]) * CM_PER_FOOT;
+    const plainZ = (extent.max[2] - extent.min[2]) * CM_PER_FOOT;
+    exportNote.textContent = `Walls ${formatNumber(wing.width)} × ${formatNumber(wing.depth)} × ${formatNumber(wing.height)} ft. OBJ overall ${formatNumber(plainX)} × ${formatNumber(plainY)} × ${formatNumber(plainZ)} cm (width × height × depth), Y-up.`;
+  } else {
+    const foot = wallFootprint(spec);
+    exportNote.textContent = `Wall footprint ${formatNumber(foot.width)} × ${formatNumber(foot.depth)} ft. OBJ overall ${formatNumber(sizeX)} × ${formatNumber(sizeY)} × ${formatNumber(sizeZ)} cm (width × height × depth), Y-up.`;
+  }
+
+  if (selection.kind === 'wing') {
+    const wing = selectedWing();
+    const house = asHouse(wing);
+    const roofName = wing.roof === 'flat' ? 'flat roof' : `${formatNumber(wing.pitch)}/12 ${wing.roof}`;
+    viewCaption.textContent = `${formatNumber(wing.width)} ft wide × ${formatNumber(wing.depth)} ft deep × ${formatNumber(wing.height)} ft walls, ${roofName}`;
+    const ridgeNote = wing.roof === 'hip' ? ' Hip ridge runs along the longer side.' : '';
+    const skipped = mesh.skipped.length
+      ? ` ${mesh.skipped.length} opening${mesh.skipped.length === 1 ? '' : 's'} sit outside a wall and are left out.`
+      : '';
+    roofReadout.textContent = `Ridge ${formatNumber(ridgeHeightOf(house))} ft. Eave edge ${formatNumber(eaveEdgeHeight(house))} ft.${ridgeNote}${skipped}`;
+    markOpenings(wing);
+  } else if (selection.kind === 'chimney') {
+    const chimney = spec.chimneys[chimneys.findIndex((row) => row.id === selection.id)];
+    viewCaption.textContent = `Chimney ${chimney.name}, ${formatNumber(chimney.width)} × ${formatNumber(chimney.depth)} ft`;
+    roofReadout.textContent = `${formatNumber(chimney.rise)} ft above the highest roof under it.`;
+  } else {
+    const deck = spec.decks[decks.findIndex((row) => row.id === selection.id)];
+    viewCaption.textContent = `Deck ${deck.name}, floor at ${formatNumber(deck.floor)} ft`;
+    roofReadout.textContent = `Slab ${formatNumber(DECK_THICKNESS_FT)} ft thick. Railing ${formatNumber(RAILING_HEIGHT_FT)} ft on ${deck.rails.length} edge${deck.rails.length === 1 ? '' : 's'}.`;
+  }
+  preview.setMassing(spec);
 }
 
-function markOpenings(spec: HouseSpec) {
-  for (const row of rows) {
+function markOpenings(wing: WingModel) {
+  const house = asHouse(wing);
+  for (const row of wing.openings) {
     const warn = openingList.querySelector<HTMLElement>(`[data-warn="${row.id}"]`);
     if (!warn) continue;
-    const opening = spec.openings[rows.indexOf(row)];
-    warn.hidden = openingFits(spec, opening);
+    const opening = house.openings[wing.openings.indexOf(row)];
+    warn.hidden = openingFits(house, opening);
   }
 }
 
@@ -231,7 +527,7 @@ function renderOpenings() {
       const input = document.createElement('input');
       input.type = 'number';
       input.step = 'any';
-      input.min = key === 'offset' || key === 'sill' ? '0' : '0';
+      input.min = '0';
       input.value = formatFeet(row[key] as number);
       input.setAttribute('aria-label', `${legend(row)} ${label.toLowerCase()}`);
       if (key === 'sill' && row.kind === 'door') input.disabled = true;
@@ -299,6 +595,11 @@ function sameOpening(row: OpeningRow, opening: TracedOpening): boolean {
 }
 
 function applyTrace(update: TraceUpdate) {
+  if (selection.kind !== 'wing') {
+    selection = { kind: 'wing', id: wings[0].id };
+    rows = wings[0].openings;
+    loadForm();
+  }
   for (const key of ['width', 'depth', 'height'] as const) {
     if (update.box[key] === traced[key]) continue;
     traced[key] = update.box[key];
@@ -347,13 +648,29 @@ function applyTrace(update: TraceUpdate) {
 }
 
 form.addEventListener('submit', (event) => event.preventDefault());
-for (const input of [widthInput, depthInput, heightInput, pitchInput, overhangInput]) {
+for (const input of [
+  widthInput,
+  depthInput,
+  heightInput,
+  pitchInput,
+  overhangInput,
+  planXInput,
+  planZInput,
+  nameInput,
+  riseInput,
+  floorInput,
+  postSizeInput,
+  spacingInput,
+]) {
   input.addEventListener('input', refresh);
 }
 roofSelect.addEventListener('change', refresh);
 ridgeSelect.addEventListener('change', refresh);
+postKindSelect.addEventListener('change', refresh);
+for (const input of Object.values(railInputs)) input.addEventListener('change', refresh);
 
 required<HTMLButtonElement>('add-window').addEventListener('click', () => {
+  if (selection.kind !== 'wing') select('wing', wings[0].id);
   rows.push({
     id: nextId(),
     pinned: true,
@@ -368,6 +685,7 @@ required<HTMLButtonElement>('add-window').addEventListener('click', () => {
   refresh();
 });
 required<HTMLButtonElement>('add-door').addEventListener('click', () => {
+  if (selection.kind !== 'wing') select('wing', wings[0].id);
   rows.push({
     id: nextId(),
     pinned: true,
@@ -381,20 +699,85 @@ required<HTMLButtonElement>('add-door').addEventListener('click', () => {
   renderOpenings();
   refresh();
 });
+required<HTMLButtonElement>('add-wing').addEventListener('click', () => {
+  const wing: WingModel = {
+    id: nextId(),
+    name: `w${wings.length + 1}`,
+    x: 0,
+    z: 0,
+    width: 16,
+    depth: 20,
+    height: 12,
+    roof: 'gable',
+    pitch: 6,
+    ridge: 'z',
+    overhang: STANDARD_OVERHANG_FT,
+    openings: [],
+  };
+  wings.push(wing);
+  select('wing', wing.id);
+});
+required<HTMLButtonElement>('add-chimney').addEventListener('click', () => {
+  const chimney: ChimneyModel = {
+    id: nextId(),
+    name: String(chimneys.length + 1),
+    x: 0,
+    z: 0,
+    width: 3,
+    depth: 5,
+    rise: CHIMNEY_RISE_FT,
+  };
+  chimneys.push(chimney);
+  select('chimney', chimney.id);
+});
+required<HTMLButtonElement>('add-deck').addEventListener('click', () => {
+  const deck: DeckModel = {
+    id: nextId(),
+    name: String(decks.length + 1),
+    x: 0,
+    z: 0,
+    width: 12,
+    depth: 10,
+    floor: 4,
+    posts: 'round',
+    post: 1,
+    spacing: 8,
+    rails: ['front', 'back', 'left', 'right'],
+  };
+  decks.push(deck);
+  select('deck', deck.id);
+});
+removeButton.addEventListener('click', () => {
+  if (selection.kind === 'wing') {
+    if (wings.length === 1) return;
+    const at = wings.findIndex((wing) => wing.id === selection.id);
+    if (at >= 0) wings.splice(at, 1);
+    select('wing', wings[0].id);
+    return;
+  }
+  if (selection.kind === 'chimney') {
+    const at = chimneys.findIndex((item) => item.id === selection.id);
+    if (at >= 0) chimneys.splice(at, 1);
+  } else {
+    const at = decks.findIndex((item) => item.id === selection.id);
+    if (at >= 0) decks.splice(at, 1);
+  }
+  select('wing', wings[0].id);
+});
 
 exportButton.addEventListener('click', () => {
-  const spec = currentSpec();
-  if (!spec) return;
-  let mesh;
+  if (pullForm()) return;
+  const spec = massingFromModels();
   try {
-    mesh = buildHouse(spec);
+    buildMassing(spec);
   } catch {
     return;
   }
-  download('house.obj', toHouseObj(mesh, 'house.mtl'));
-  setTimeout(() => download('house.mtl', toHouseMtl()), 200);
+  download('house.obj', toMassingObj(spec, 'house.mtl'));
+  setTimeout(() => download('house.mtl', toMassingMtl(spec)), 200);
 });
 
 const photos = mountPhotos(applyTrace);
+loadForm();
 renderOpenings();
 refresh();

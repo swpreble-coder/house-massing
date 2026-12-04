@@ -10,10 +10,24 @@
   <body>
     <header>
       <h1>House massing</h1>
-      <p>Scale a photo or type the size in feet. The download is one house, roof and openings included, in centimeters, Y-up, for Structure Studios.</p>
+      <p>Scale a photo or type the size in feet. A house is one or more wings, plus chimneys and decks. The download is centimeters, Y-up, for Structure Studios.</p>
     </header>
     <main>
       <form id="dims" class="panel" autocomplete="off">
+        <div id="parts">
+          <h2>Parts</h2>
+          <div id="part-list"></div>
+          <div class="opening-actions">
+            <button id="add-wing" type="button">Add wing</button>
+            <button id="add-chimney" type="button">Add chimney</button>
+            <button id="add-deck" type="button">Add deck</button>
+            <button id="remove-part" type="button">Remove</button>
+          </div>
+        </div>
+        <label>
+          Name
+          <input id="part-name" type="text" autocomplete="off" />
+        </label>
         <label>
           Width (ft)
           <input id="width" type="number" min="0" step="any" />
@@ -22,11 +36,19 @@
           Depth (ft)
           <input id="depth" type="number" min="0" step="any" />
         </label>
-        <label>
+        <label id="plan-x-field">
+          From left (ft)
+          <input id="plan-x" type="number" step="any" />
+        </label>
+        <label id="plan-z-field">
+          From front (ft)
+          <input id="plan-z" type="number" step="any" />
+        </label>
+        <label id="height-field">
           Wall height (ft)
           <input id="height" type="number" min="0" step="any" />
         </label>
-        <label>
+        <label id="roof-field">
           Roof
           <select id="roof">
             <option value="gable">Gable</option>
@@ -46,10 +68,40 @@
             <option value="x">Along the width</option>
           </select>
         </label>
-        <label>
+        <label id="overhang-field">
           Overhang (ft)
           <input id="overhang" type="number" min="0" step="any" />
         </label>
+        <label id="rise-field" hidden>
+          Above the roof (ft)
+          <input id="rise" type="number" min="0" step="any" />
+        </label>
+        <label id="floor-field" hidden>
+          Floor height (ft)
+          <input id="floor" type="number" min="0" step="any" />
+        </label>
+        <label id="post-kind-field" hidden>
+          Posts
+          <select id="post-kind">
+            <option value="square">Square</option>
+            <option value="round">Round</option>
+          </select>
+        </label>
+        <label id="post-size-field" hidden>
+          Post size (ft)
+          <input id="post-size" type="number" min="0" step="any" />
+        </label>
+        <label id="spacing-field" hidden>
+          Post spacing (ft)
+          <input id="spacing" type="number" min="0" step="any" />
+        </label>
+        <fieldset id="rail-field" hidden>
+          <legend>Railing</legend>
+          <label><input class="rail" type="checkbox" value="front" /> Front</label>
+          <label><input class="rail" type="checkbox" value="back" /> Back</label>
+          <label><input class="rail" type="checkbox" value="left" /> Left</label>
+          <label><input class="rail" type="checkbox" value="right" /> Right</label>
+        </fieldset>
         <p id="roof-readout" class="note"></p>
         <div id="openings">
           <h2>Windows and doors</h2>
