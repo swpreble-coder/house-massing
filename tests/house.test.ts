@@ -11,7 +11,9 @@ import {
   buildHouse,
   eaveEdgeHeight,
   houseExtents,
+  maxRoofHeight,
   ridgeHeightOf,
+  roofHeightAt,
   toHouseMtl,
   toHouseObj,
   type HouseSpec,
@@ -328,6 +330,27 @@ describe('other roofs', () => {
 
   it('rejects an overhang that drops through the ground', () => {
     expect(() => buildHouse({ ...canonical, pitch: 48, overhang: 4 })).toThrow(/ground/);
+  });
+});
+
+describe('roof surface height', () => {
+  it('follows the gable plane, including the overhang', () => {
+    expect(roofHeightAt(canonical, 0, 0)).toBeCloseTo(19.5, 6);
+    expect(roofHeightAt(canonical, 15, 40)).toBeCloseTo(12, 6);
+    expect(roofHeightAt(canonical, 16, 0)).toBeCloseTo(11.5, 6);
+    expect(roofHeightAt(canonical, 16.1, 0)).toBeNull();
+    expect(maxRoofHeight(canonical, -1, 1, -2, 2)).toBeCloseTo(19.5, 6);
+  });
+
+  it('raises the shed at the high eave and peaks a hip at the ridge', () => {
+    const shed: HouseSpec = { ...canonical, roof: 'shed' };
+    expect(roofHeightAt(shed, -15, 0)).toBeCloseTo(27, 6);
+    expect(roofHeightAt(shed, -16, 0)).toBeCloseTo(27.5, 6);
+    expect(roofHeightAt(shed, 15, 0)).toBeCloseTo(12, 6);
+
+    const hip: HouseSpec = { ...canonical, width: 40, depth: 40, roof: 'hip' };
+    expect(roofHeightAt(hip, 0, 0)).toBeCloseTo(22, 6);
+    expect(maxRoofHeight(hip, -2, 2, 18, 21)).toBeCloseTo(12 + (20 - 18) * 0.5, 6);
   });
 });
 

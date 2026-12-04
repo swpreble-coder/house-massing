@@ -1,0 +1,344 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { CM_PER_FOOT, WALLS_MATERIAL, faceNormal } from '../src/geometry/box';
+import { SAMPLE_HOUSE, buildHouse, toHouseMtl, toHouseObj } from '../src/geometry/house';
+import {
+  CHIMNEY_MATERIAL,
+  CHIMNEY_RISE_FT,
+  DECK_MATERIAL,
+  DECK_THICKNESS_FT,
+  POST_MATERIAL,
+  POST_SIDES,
+  RAILING_HEIGHT_FT,
+  RAILING_MATERIAL,
+  RAILING_THICKNESS_FT,
+  buildMassing,
+  isPlainHouse,
+  meshBounds,
+  parseMassing,
+  singleWing,
+  toMassingMtl,
+  toMassingObj,
+  wallFootprint,
+  type DeckSpec,
+  type MassingSpec,
+  type WingSpec,
+} from '../src/geometry/massing';
+import { parseObj, type ParsedFace, type ParsedObj } from '../src/geometry/parseObj';
+
+function wing(over: Partial<WingSpec> = {}): WingSpec {
+  return {
+    name: 'main',
+    x: 0,
+    z: 0,
+    width: 30,
+    depth: 40,
+    height: 12,
+    roof: 'gable',
+    pitch: 6,
+    ridge: 'z',
+    overhang: 1,
+    openings: [],
+    ...over,
+  };
+}
+
+function badIndices(parsed: ParsedObj): number {
+  let bad = 0;
+  for (const face of parsed.faces) {
+    const seen = new Set<number>();
+    for (const index of face.verts) {
+      if (index < 0 || index >= parsed.vertices.length || seen.has(index)) bad += 1;
+      seen.add(index);
+    }
+    for (const index of face.norms) {
+      if (index < 0 || index >= parsed.normals.length) bad += 1;
+    }
+    if (face.norms.length !== face.verts.length) bad += 1;
+  }
+  return bad;
+}
+
+function unresolvedMaterials(parsed: ParsedObj, mtl: string): string[] {
+  return parsed.materials.filter((name) => !mtl.includes(`newmtl ${name}`));
+}
+
+function edgeCounts(faces: ParsedFace[]): Map<string, number> {
+  const edges = new Map<string, number>();
+  for (const face of faces) {
+    for (let i = 0; i < face.verts.length; i++) {
+      const a = face.verts[i];
+      const b = face.verts[(i + 1) % face.verts.length];
+      const key = a < b ? `${a}:${b}` : `${b}:${a}`;
+      edges.set(key, (edges.get(key) ?? 0) + 1);
+    }
+  }
+  return edges;
+}
+
+function expectClosedFaces(parsed: ParsedObj, faces: ParsedFace[]) {
+  const bad = [...edgeCounts(faces).values()].filter((count) => count !== 2);
+  expect(bad).toEqual([]);
+  for (const face of faces) {
+    const normal = faceNormal(parsed.vertices, face.verts);
+    expect(Math.hypot(...normal)).toBeGreaterThan(0.99);
+    expect(parsed.normals[face.norms[0]]).toBeDefined();
+  }
+}
+
+describe('one wing', () => {
+  it('exports the same bytes as the confirmed gable sample', () => {
+    const spec = singleWing(SAMPLE_HOUSE);
+    expect(isPlainHouse(spec)).toBe(true);
+    expect(toMassingObj(spec, 'house_30x100x12_gable.mtl')).toBe(
+      readFileSync('samples/house_30x100x12_gable.obj', 'utf8'),
+    );
+    expect(toMassingMtl(spec)).toBe(readFileSync('samples/house_30x100x12_gable.mtl', 'utf8'));
+    expect(toMassingObj(spec, 'house.mtl')).toBe(toHouseObj(buildHouse(SAMPLE_HOUSE), 'house.mtl'));
+    expect(toMassingMtl(spec)).toBe(toHouseMtl());
+  });
+
+  it('keeps that file when the only wing is shifted, because the footprint is centered', () => {
+    const spec = singleWing(SAMPLE_HOUSE);
+    const shifted: MassingSpec = {
+      ...spec,
+      wings: [{ ...spec.wings[0], x: 12, z: -4 }],
+    };
+    expect(toMassingObj(shifted, 'house.mtl')).toBe(toHouseObj(buildHouse(SAMPLE_HOUSE), 'house.mtl'));
+  });
+});
+
+describe('wings', () => {
+  it('centers the wall footprint and keeps overlapping solids', () => {
+    const spec: MassingSpec = {
+      wings: [
+        wing({ name: 'left', x: 0, z: 0, width: 20, depth: 20, overhang: 0, roof: 'flat' }),
+        wing({ name: 'right', x: 10, z: 0, width: 20, depth: 20, overhang: 0, roof: 'flat' }),
+      ],
+      chimneys: [],
+      decks: [],
+    };
+    const mesh = buildMassing(spec);
+    const left = buildHouse({ ...SAMPLE_HOUSE, width: 20, depth: 20, overhang: 0, roof: 'flat', openings: [] });
+    const right = buildHouse({ ...SAMPLE_HOUSE, width: 20, depth: 20, overhang: 0, roof: 'flat', openings: [] });
+    expect(mesh.vertices).toHaveLength(left.vertices.length + right.vertices.length);
+
+    const foot = wallFootprint(spec);
+    expect(foot.width).toBe(30);
+    expect(foot.depth).toBe(20);
+    const { min, max } = meshBounds(mesh.vertices);
+    expect(min[0]).toBeCloseTo(-foot.width / 2, 6);
+    expect(max[0]).toBeCloseTo(foot.width / 2, 6);
+    expect(min[2]).toBeCloseTo(-foot.depth / 2, 6);
+    expect(max[2]).toBeCloseTo(foot.depth / 2, 6);
+    expect(min[1]).toBe(0);
+
+    const parsed = parseObj(toMassingObj(spec, 'house.mtl'));
+    expect(parsed.objects).toEqual(['wing_left', 'roof_left', 'wing_right', 'roof_right']);
+    expect(badIndices(parsed)).toBe(0);
+  });
+
+  it('moves a door with its wing', () => {
+    const door = { kind: 'door' as const, wall: 'front' as const, offset: 2, sill: 0, width: 3, height: 7 };
+    const spec: MassingSpec = {
+      wings: [
+        wing({ name: 'left', x: 0, z: 0, width: 20, depth: 20, overhang: 0, roof: 'flat', openings: [door] }),
+        wing({ name: 'right', x: 20, z: 0, width: 20, depth: 20, overhang: 0, roof: 'flat' }),
+      ],
+      chimneys: [],
+      decks: [],
+    };
+    const parsed = parseObj(toMassingObj(spec, 'house.mtl'));
+    const doorVerts = parsed.faces
+      .filter((face) => face.object === 'wing_left' && face.material === 'door')
+      .flatMap((face) => face.verts);
+    const xs = doorVerts.map((index) => parsed.vertices[index][0] / CM_PER_FOOT);
+    expect(Math.min(...xs)).toBeCloseTo(-18, 4);
+    expect(Math.max(...xs)).toBeCloseTo(-15, 4);
+  });
+});
+
+describe('chimney', () => {
+  it('stands on the ground and clears the ridge by the editable rise', () => {
+    const spec: MassingSpec = {
+      wings: [wing({ width: 30, depth: 100, height: 12, pitch: 6, ridge: 'z' })],
+      chimneys: [{ name: '1', x: 14, z: 49, width: 2, depth: 2, rise: CHIMNEY_RISE_FT }],
+      decks: [],
+    };
+    const parsed = parseObj(toMassingObj(spec, 'house.mtl'));
+    const verts = parsed.faces
+      .filter((face) => face.material === CHIMNEY_MATERIAL)
+      .flatMap((face) => face.verts.map((index) => parsed.vertices[index]));
+    const ys = verts.map((v) => v[1] / CM_PER_FOOT);
+    const xs = verts.map((v) => v[0] / CM_PER_FOOT);
+    expect(Math.min(...ys)).toBeCloseTo(0, 4);
+    expect(Math.max(...ys)).toBeCloseTo(19.5 + CHIMNEY_RISE_FT, 4);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(2, 4);
+    expectClosedFaces(
+      parsed,
+      parsed.faces.filter((face) => face.object === 'chimney_1'),
+    );
+  });
+});
+
+describe('decks', () => {
+  const deck: DeckSpec = {
+    name: 'upper',
+    x: 0,
+    z: 0,
+    width: 16,
+    depth: 8,
+    floor: 11,
+    posts: 'round',
+    post: 1,
+    spacing: 8,
+    rails: ['back', 'left', 'right'],
+  };
+
+  function withDeck(over: Partial<DeckSpec> = {}): MassingSpec {
+    return {
+      wings: [wing({ overhang: 0, roof: 'flat' })],
+      chimneys: [],
+      decks: [{ ...deck, ...over }],
+    };
+  }
+
+  it('builds a 1 ft slab, round columns to the ground, and a 3 ft railing', () => {
+    const spec = withDeck();
+    const parsed = parseObj(toMassingObj(spec, 'house.mtl'));
+    const mtl = toMassingMtl(spec);
+    expect(unresolvedMaterials(parsed, mtl)).toEqual([]);
+    expect(badIndices(parsed)).toBe(0);
+
+    const slab = parsed.faces.filter((face) => face.object === 'deck_upper');
+    const posts = parsed.faces.filter((face) => face.object === 'posts_upper');
+    const rails = parsed.faces.filter((face) => face.object === 'railing_upper');
+    const slabY = slab.flatMap((face) => face.verts.map((index) => parsed.vertices[index][1] / CM_PER_FOOT));
+    expect(Math.max(...slabY)).toBeCloseTo(deck.floor, 4);
+    expect(Math.min(...slabY)).toBeCloseTo(deck.floor - DECK_THICKNESS_FT, 4);
+
+    const postCount = 6;
+    expect(posts).toHaveLength(postCount * POST_SIDES * 3);
+    const postY = posts.flatMap((face) => face.verts.map((index) => parsed.vertices[index][1] / CM_PER_FOOT));
+    expect(Math.min(...postY)).toBeCloseTo(0, 4);
+    expect(Math.max(...postY)).toBeCloseTo(deck.floor - DECK_THICKNESS_FT, 4);
+
+    const railY = rails.flatMap((face) => face.verts.map((index) => parsed.vertices[index][1] / CM_PER_FOOT));
+    expect(Math.min(...railY)).toBeCloseTo(deck.floor, 4);
+    expect(Math.max(...railY)).toBeCloseTo(deck.floor + RAILING_HEIGHT_FT, 4);
+    const slabZ = slab.flatMap((face) => face.verts.map((index) => parsed.vertices[index][2] / CM_PER_FOOT));
+    const railZ = rails.flatMap((face) => face.verts.map((index) => parsed.vertices[index][2] / CM_PER_FOOT));
+    expect(Math.max(...railZ) - Math.max(...slabZ)).toBeCloseTo(RAILING_THICKNESS_FT / 2, 4);
+
+    expectClosedFaces(parsed, slab);
+    expectClosedFaces(parsed, posts);
+    expectClosedFaces(parsed, rails);
+    expect(parsed.materials).toContain(DECK_MATERIAL);
+    expect(parsed.materials).toContain(POST_MATERIAL);
+    expect(parsed.materials).toContain(RAILING_MATERIAL);
+  });
+
+  it('uses square posts when asked', () => {
+    const parsed = parseObj(toMassingObj(withDeck({ posts: 'square', rails: [] }), 'house.mtl'));
+    const posts = parsed.faces.filter((face) => face.material === POST_MATERIAL);
+    expect(posts).toHaveLength(6 * 6);
+    expect(parsed.objects).not.toContain('railing_upper');
+  });
+
+  it('rejects a slab that would pass through the ground', () => {
+    expect(() => buildMassing(withDeck({ floor: 0.5 }))).toThrow(/slab/);
+  });
+});
+
+describe("Scott's 85 x 57 house", () => {
+  const spec = parseMassing(JSON.parse(readFileSync('samples/house_85x57_multiwing.json', 'utf8')));
+  const obj = toMassingObj(spec, 'house_85x57_multiwing.mtl');
+  const mtl = toMassingMtl(spec);
+  const parsed = parseObj(obj);
+
+  it('fits the wings in the measured footprint and centers that box', () => {
+    for (const part of spec.wings) {
+      expect(part.x).toBeGreaterThanOrEqual(0);
+      expect(part.z).toBeGreaterThanOrEqual(0);
+      expect(part.x + part.width).toBeLessThanOrEqual(85);
+      expect(part.z + part.depth).toBeLessThanOrEqual(57);
+    }
+    const foot = wallFootprint(spec);
+    expect(foot.width).toBe(85);
+    expect(foot.depth).toBe(57);
+
+    const wallVerts = parsed.faces
+      .filter((face) => face.material === WALLS_MATERIAL)
+      .flatMap((face) => face.verts.map((index) => parsed.vertices[index]));
+    const bounds = meshBounds(wallVerts);
+    expect(bounds.max[0] - bounds.min[0]).toBeCloseTo(85 * CM_PER_FOOT, 3);
+    expect(bounds.max[2] - bounds.min[2]).toBeCloseTo(57 * CM_PER_FOOT, 3);
+    expect(bounds.min[0]).toBeCloseTo(-bounds.max[0], 3);
+    expect(bounds.min[2]).toBeCloseTo(-bounds.max[2], 3);
+    expect(bounds.min[1]).toBeCloseTo(0, 4);
+    expect(bounds.min[0]).toBeCloseTo(-42.5 * CM_PER_FOOT, 3);
+    expect(bounds.max[2]).toBeCloseTo(28.5 * CM_PER_FOOT, 3);
+
+    const full = meshBounds(parsed.vertices);
+    console.log(
+      `wall bbox cm: X ${bounds.min[0]}..${bounds.max[0]} Y ${bounds.min[1]}..${bounds.max[1]} Z ${bounds.min[2]}..${bounds.max[2]}`,
+    );
+    console.log(
+      `full bbox cm: X ${full.min[0]}..${full.max[0]} (${(full.max[0] - full.min[0]) / CM_PER_FOOT} ft) Y ${full.min[1]}..${full.max[1]} (${(full.max[1] - full.min[1]) / CM_PER_FOOT} ft) Z ${full.min[2]}..${full.max[2]} (${(full.max[2] - full.min[2]) / CM_PER_FOOT} ft)`,
+    );
+    console.log(`vertices ${parsed.vertices.length} faces ${parsed.faces.length} objects ${parsed.objects.join(', ')}`);
+  });
+
+  it('parses with no bad indices and a material for every face', () => {
+    expect(badIndices(parsed)).toBe(0);
+    expect(unresolvedMaterials(parsed, mtl)).toEqual([]);
+    expect(parsed.vertices.length).toBeGreaterThan(0);
+    expect(parsed.faces.length).toBeGreaterThan(0);
+    expect(parsed.objects).toEqual([
+      'wing_left',
+      'roof_left',
+      'wing_main',
+      'roof_main',
+      'wing_cross',
+      'roof_cross',
+      'wing_bump',
+      'roof_bump',
+      'chimney_1',
+      'deck_upper',
+      'posts_upper',
+      'railing_upper',
+      'deck_porch_lower',
+      'railing_porch_lower',
+      'deck_porch_upper',
+      'posts_porch_upper',
+      'railing_porch_upper',
+    ]);
+    for (const name of ['left', 'main', 'cross', 'bump']) {
+      expectClosedFaces(
+        parsed,
+        parsed.faces.filter((face) => face.object === `wing_${name}` || face.object === `roof_${name}`),
+      );
+    }
+    for (const name of ['chimney_1', 'deck_upper', 'posts_upper', 'railing_upper', 'deck_porch_lower', 'railing_porch_lower', 'deck_porch_upper', 'posts_porch_upper', 'railing_porch_upper']) {
+      expectClosedFaces(
+        parsed,
+        parsed.faces.filter((face) => face.object === name),
+      );
+    }
+
+    const chimneyY = parsed.faces
+      .filter((face) => face.object === 'chimney_1')
+      .flatMap((face) => face.verts.map((index) => parsed.vertices[index][1] / CM_PER_FOOT));
+    const halfShort = 45 / 2;
+    const halfLong = 60 / 2;
+    const inset = Math.min(halfShort - 0, halfLong - 8);
+    const roof = 26 + inset * (8 / 12);
+    expect(Math.max(...chimneyY)).toBeCloseTo(roof + 3, 4);
+    expect(Math.min(...chimneyY)).toBeCloseTo(0, 4);
+  });
+
+  it('matches the committed sample', () => {
+    expect(obj).toBe(readFileSync('samples/house_85x57_multiwing.obj', 'utf8'));
+    expect(mtl).toBe(readFileSync('samples/house_85x57_multiwing.mtl', 'utf8'));
+  });
+});

@@ -10,6 +10,10 @@ const MATERIAL_COLOR: Record<string, readonly [number, number, number]> = {
   roof: [102, 92, 84],
   window: [115, 168, 196],
   door: [122, 68, 46],
+  chimney: [158, 82, 62],
+  deck: [184, 132, 82],
+  post: [122, 86, 56],
+  railing: [140, 148, 143],
 };
 
 export interface PreviewImage {

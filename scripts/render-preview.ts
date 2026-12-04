@@ -14,3 +14,5 @@ const box = process.env.PREVIEW_OUT ?? '/opt/cursor/artifacts/preview_box_30x100
 write('samples/box_30x100x12.obj', 'back', box);
 write('samples/house_30x100x12_gable.obj', 'front', '/opt/cursor/artifacts/preview_house_30x100x12_gable_front.png');
 write('samples/house_30x100x12_gable.obj', 'back', '/opt/cursor/artifacts/preview_house_30x100x12_gable_back.png');
+write('samples/house_85x57_multiwing.obj', 'back', 'samples/previews/house_85x57_rear.png');
+write('samples/house_85x57_multiwing.obj', 'front', 'samples/previews/house_85x57_front.png');
