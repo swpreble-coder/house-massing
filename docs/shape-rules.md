@@ -28,7 +28,7 @@ A 30 ft wide × 12 ft eave × 100 ft deep house is 914.4 × 365.76 × 3048 cm at
 
 ## Roof
 
-Proposed 2026-12-03, for Scott to confirm.
+Confirmed 2026-12-04 by Scott.
 
 The roof is built from planes.
 
@@ -41,7 +41,7 @@ Pitch is rise per 12 of run. A traced ridge length, when assigned, is the ridge 
 
 **Overhang.** Standard overhang is 1 ft (`STANDARD_OVERHANG_FT` in `src/geometry/box.ts`), still editable, including 0.
 
-**Plane convention (proposed).** Wall height is the eave height where the roof plane meets the wall line. The plane passes through that line and extends outward by the overhang, dropping by overhang × pitch. The outer eave edge is at `wall height − overhang × pitch`.
+**Plane convention (confirmed 2026-12-04 by Scott).** Wall height is the eave height where the roof plane meets the wall line. The plane passes through that line and extends outward by the overhang, dropping by overhang × pitch. The outer eave edge is at `wall height − overhang × pitch`.
 
 Example. Walls 30 ft wide, 100 ft deep, 12 ft high. Gable 6/12 with the ridge along the 100 ft depth. Overhang 1 ft.
 
@@ -49,13 +49,13 @@ Example. Walls 30 ft wide, 100 ft deep, 12 ft high. Gable 6/12 with the ridge al
 - Eave edge is 12 − 1 × 0.5 = 11.5 ft.
 - Overall size is 32 ft in X, 102 ft in Z, 19.5 ft at the ridge.
 
-**Thickness (proposed).** A zero-thickness overhang is not a closed solid. The outer surface is the roof plane. The soffit is that plane dropped 4 inches vertically (`ROOF_THICKNESS_FT` = 1/3 in `src/geometry/house.ts`). Over the rooms the attic is part of the solid, so there is no soffit inside the walls. The visible wall meets the soffit, 4 inches below the wall-top line. A fascia closes the outer edge. With overhang 0 there is no fascia and no soffit; the walls run up to the roof plane.
+**Thickness (confirmed 2026-12-04 by Scott).** A zero-thickness overhang is not a closed solid. The outer surface is the roof plane. The soffit is that plane dropped 4 inches vertically (`ROOF_THICKNESS_FT` = 1/3 in `src/geometry/house.ts`). Over the rooms the attic is part of the solid, so there is no soffit inside the walls. The visible wall meets the soffit, 4 inches below the wall-top line. A fascia closes the outer edge. With overhang 0 there is no fascia and no soffit; the walls run up to the roof plane.
 
 An overhang that would put the outer soffit through the ground is rejected.
 
 ## Windows and doors
 
-Proposed 2026-12-03, for Scott to confirm.
+Confirmed 2026-12-04 by Scott.
 
 An opening is a rectangle on one wall: front (−Z), back (+Z), left (−X), or right (+X).
 
@@ -65,7 +65,7 @@ An opening is a rectangle on one wall: front (−Z), back (+Z), left (−X), or 
 
 They can be traced or typed. The list stays editable. The preview updates before export. An opening that does not sit inside its wall, below the eave line, is left out of the file until the numbers fit.
 
-**Mesh (proposed).** The opening is not cut out of the wall. Cutting a hole needs a much larger mesh, and Structure Studios would not show the piece as a separate named object anyway. Each opening is its own closed box, 4 inches thick: 1 inch sunk into the wall and 3 inches proud of it (`PANEL_EMBED_FT` = 1/12, `PANEL_PROTRUDE_FT` = 3/12). Windows use the MTL color `window`. Doors use `door`. The box is the smallest closed shape that still reads against the wall.
+**Mesh (confirmed 2026-12-04 by Scott).** The opening is not cut out of the wall. Cutting a hole needs a much larger mesh, and Structure Studios would not show the piece as a separate named object anyway. Each opening is its own closed box, 4 inches thick: 1 inch sunk into the wall and 3 inches proud of it (`PANEL_EMBED_FT` = 1/12, `PANEL_PROTRUDE_FT` = 3/12). Windows use the MTL color `window`. Doors use `door`. The box is the smallest closed shape that still reads against the wall.
 
 ## Photo scale
 
@@ -84,3 +84,9 @@ Confirmed 2026-12-02: the OBJ imports as a single uneditable item. The OBJ objec
 A hand-made OBJ written in feet (32 units wide) had come in about 13 inches wide. 32 cm is 12.6 inches, which matches an importer that reads OBJ units as centimeters.
 
 Whether the importer flips winding: unknown.
+
+Confirmed 2026-12-04: Scott imported `samples/house_30x100x12_gable.obj`. It imported as it should, with the roof, windows, and doors at the correct scale.
+
+## Later
+
+Not a rule. More complex roofs (intersecting wings, valleys, dormers) may need refining later.
