@@ -17,3 +17,6 @@ write('samples/house_30x100x12_gable.obj', 'back', '/opt/cursor/artifacts/previe
 write('samples/house_85x57_multiwing.obj', 'back', 'samples/previews/house_85x57_rear.png');
 write('samples/house_85x57_multiwing.obj', 'front', 'samples/previews/house_85x57_front.png');
 write('samples/house_85x57_multiwing.obj', 'top', 'samples/previews/house_85x57_top.png');
+write('samples/house_68x58.obj', 'back', 'samples/previews/house_68x58_rear.png');
+write('samples/house_68x58.obj', 'front', 'samples/previews/house_68x58_front.png');
+write('samples/house_68x58.obj', 'top', 'samples/previews/house_68x58_top.png');

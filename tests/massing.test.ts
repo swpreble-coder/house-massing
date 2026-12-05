@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { CM_PER_FOOT, WALLS_MATERIAL, faceNormal } from '../src/geometry/box';
-import { SAMPLE_HOUSE, buildHouse, maxRoofHeight, toHouseMtl, toHouseObj } from '../src/geometry/house';
+import { ROOF_MATERIAL, SAMPLE_HOUSE, buildHouse, maxRoofHeight, toHouseMtl, toHouseObj } from '../src/geometry/house';
 import {
   CHIMNEY_MATERIAL,
   CHIMNEY_RISE_FT,
@@ -497,5 +497,75 @@ describe("Scott's 85 x 57 house", () => {
   it('matches the committed sample', () => {
     expect(obj).toBe(readFileSync('samples/house_85x57_multiwing.obj', 'utf8'));
     expect(mtl).toBe(readFileSync('samples/house_85x57_multiwing.mtl', 'utf8'));
+  });
+});
+
+describe('68 x 58 walls and roofs', () => {
+  const spec = parseMassing(JSON.parse(readFileSync('samples/house_68x58.json', 'utf8')));
+  const obj = toMassingObj(spec, 'house_68x58.mtl');
+  const mtl = toMassingMtl(spec);
+  const parsed = parseObj(obj);
+
+  it('fits a 68 by 58 ft wall footprint on the ground, with only walls and roofs', () => {
+    expect(spec.chimneys).toEqual([]);
+    expect(spec.decks).toEqual([]);
+    expect(spec.stairs).toEqual([]);
+    expect(spec.wings.every((part) => part.openings.length === 0)).toBe(true);
+
+    const foot = wallFootprint(spec);
+    expect(foot.width).toBe(68);
+    expect(foot.depth).toBe(58);
+
+    expect(badIndices(parsed)).toBe(0);
+    expect(unresolvedMaterials(parsed, mtl)).toEqual([]);
+    expect(parsed.materials).toEqual([WALLS_MATERIAL, ROOF_MATERIAL]);
+    expect(parsed.objects).toEqual([
+      'wing_main',
+      'roof_main',
+      'wing_left',
+      'roof_left',
+      'roof_cover',
+      'wing_right_a',
+      'roof_right_a',
+      'wing_right_b',
+      'roof_right_b',
+    ]);
+
+    const wallVerts = parsed.faces
+      .filter((face) => face.material === WALLS_MATERIAL)
+      .flatMap((face) => face.verts.map((index) => parsed.vertices[index]));
+    const walls = meshBounds(wallVerts);
+    expect(walls.max[0] - walls.min[0]).toBeCloseTo(68 * CM_PER_FOOT, 3);
+    expect(walls.max[2] - walls.min[2]).toBeCloseTo(58 * CM_PER_FOOT, 3);
+    expect(walls.min[1]).toBeCloseTo(0, 4);
+    expect(walls.min[0]).toBeCloseTo(-walls.max[0], 3);
+    expect(walls.min[2]).toBeCloseTo(-walls.max[2], 3);
+
+    const full = meshBounds(parsed.vertices);
+    expect(full.max[0] - full.min[0]).toBeCloseTo(70 * CM_PER_FOOT, 3);
+    expect(full.max[2] - full.min[2]).toBeCloseTo(60 * CM_PER_FOOT, 3);
+    expect(full.min[1]).toBeCloseTo(0, 4);
+    expect(full.min[0]).toBeCloseTo(-full.max[0], 3);
+    expect(full.min[2]).toBeCloseTo(-full.max[2], 3);
+
+    const cover = spec.wings.find((part) => part.name === 'cover');
+    expect(cover?.walls).toBe(false);
+    const span = cover?.ridge === 'x' ? cover.depth : (cover?.width ?? 0);
+    const highAtWall = (cover?.height ?? 0) + span * ((cover?.pitch ?? 0) / 12);
+    expect(highAtWall).toBeCloseTo(10, 5);
+    const coverY = parsed.faces
+      .filter((face) => face.object === 'roof_cover')
+      .flatMap((face) => face.verts.map((index) => parsed.vertices[index][1] / CM_PER_FOOT));
+    expect(Math.max(...coverY)).toBeCloseTo(highAtWall + (cover?.overhang ?? 0) * ((cover?.pitch ?? 0) / 12), 3);
+    expect(Math.min(...coverY)).toBeGreaterThan(0);
+    expectClosedFaces(
+      parsed,
+      parsed.faces.filter((face) => face.object === 'roof_cover'),
+    );
+  });
+
+  it('matches the committed sample', () => {
+    expect(obj).toBe(readFileSync('samples/house_68x58.obj', 'utf8'));
+    expect(mtl).toBe(readFileSync('samples/house_68x58.mtl', 'utf8'));
   });
 });
