@@ -133,6 +133,20 @@ When several windows are together, they sit side by side and touch as one group.
 
 A group is a row of adjacent proud boxes. A single window is a group of one unit. Doors can be in a group too, such as French doors beside windows.
 
+## 11. Stairs
+
+Proposed 2026-12-05, from Scott's feedback. Awaiting confirmation.
+
+A flight of stairs is a run of solid steps. The default rise is 7 inches and the default tread is 11 inches, and both stay editable. The flight has a width and goes from one level down to another. The step count is the number of rises needed to cover the drop, rounded up. The top of the highest step meets the upper level. The bottom of the lowest step meets the ground or a landing.
+
+A landing is a flat slab, like a small deck, with optional posts. Stairs can go from a deck to a landing to the ground in two or more flights, and flights can change direction at a landing. Railing on stairs is optional. When it is on, it follows the deck railing: a band 3 ft tall, about 2 inches thick, along the open sides.
+
+## 12. Deck outlines
+
+Proposed 2026-12-05, from Scott's feedback. Awaiting confirmation.
+
+A deck's outline can be any simple polygon, not just a rectangle, so an angled or octagonal bump is one outline. Posts sit under the corners and along the edges, about 8 ft apart. A rectangular deck is a four-corner outline.
+
 ## Later
 
 Not a rule. More complex roofs (intersecting wings, valleys, dormers) may need refining later.

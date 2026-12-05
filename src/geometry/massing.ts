@@ -29,6 +29,14 @@ export const RAILING_THICKNESS_FT = 2 / 12;
 
 export const POST_SIDES = 12;
 
+/** Default stair rise, feet. 7 inches. */
+export const STEP_RISE_FT = 7 / 12;
+
+/** Default stair tread, feet. 11 inches. */
+export const STEP_TREAD_FT = 11 / 12;
+
+export type PlanPoint = [number, number];
+
 export interface WingSpec {
   name: string;
   /** Feet from the left of the wall footprint, before the plan is centered. */
@@ -55,15 +63,13 @@ export interface ChimneySpec {
   rise: number;
 }
 
-export type PostKind = 'square' | 'round';
+export type PostKind = 'square' | 'round' | 'none';
 export type DeckEdge = 'front' | 'back' | 'left' | 'right';
 
 export interface DeckSpec {
   name: string;
-  x: number;
-  z: number;
-  width: number;
-  depth: number;
+  /** Plan feet, before the house is centered. Three or more corners, in order. */
+  outline: readonly PlanPoint[];
   /** Top of the slab, feet above the ground. */
   floor: number;
   posts: PostKind;
@@ -71,13 +77,35 @@ export interface DeckSpec {
   post: number;
   /** Longest gap between posts, feet. */
   spacing: number;
-  rails: readonly DeckEdge[];
+  /** Edge indexes that get a railing. Edge 0 runs from the first corner to the second. */
+  rails: readonly number[];
+}
+
+export interface StairSpec {
+  name: string;
+  /** Plan position where the flight leaves the upper level, before centering. */
+  x: number;
+  z: number;
+  /** Direction the flight descends, in plan. */
+  dx: number;
+  dz: number;
+  width: number;
+  /** Top of the highest step, feet. */
+  from: number;
+  /** Bottom of the lowest step, feet. */
+  to: number;
+  /** Nominal rise, feet. The step count is ceil(drop / rise). */
+  rise: number;
+  /** Tread depth, feet. */
+  tread: number;
+  rails: boolean;
 }
 
 export interface MassingSpec {
   wings: readonly WingSpec[];
   chimneys: readonly ChimneySpec[];
   decks: readonly DeckSpec[];
+  stairs: readonly StairSpec[];
 }
 
 export interface MassingFace {
@@ -103,11 +131,10 @@ export interface Footprint {
   depth: number;
 }
 
-const EDGES: readonly DeckEdge[] = ['front', 'back', 'left', 'right'];
 const ROOFS: readonly RoofType[] = ['gable', 'hip', 'shed', 'flat'];
 const RIDGES: readonly RidgeAxis[] = ['x', 'z'];
 const WALLS: readonly WallId[] = ['front', 'back', 'left', 'right'];
-const POSTS: readonly PostKind[] = ['square', 'round'];
+const POSTS: readonly PostKind[] = ['square', 'round', 'none'];
 
 const MATERIAL_ORDER = [
   WALLS_MATERIAL,
@@ -139,11 +166,22 @@ export function singleWing(spec: HouseSpec, name = 'main'): MassingSpec {
     ],
     chimneys: [],
     decks: [],
+    stairs: [],
   };
 }
 
 export function isPlainHouse(spec: MassingSpec): boolean {
-  return spec.wings.length === 1 && spec.chimneys.length === 0 && spec.decks.length === 0;
+  return spec.wings.length === 1 && spec.chimneys.length === 0 && spec.decks.length === 0 && spec.stairs.length === 0;
+}
+
+/** Four corners of a rectangular deck, starting at the front-left and going around. */
+export function rectOutline(x: number, z: number, width: number, depth: number): PlanPoint[] {
+  return [
+    [x, z],
+    [x + width, z],
+    [x + width, z + depth],
+    [x, z + depth],
+  ];
 }
 
 export function wallFootprint(spec: MassingSpec): Footprint {
@@ -224,6 +262,10 @@ export function buildMassing(spec: MassingSpec): MassingMesh {
     appendSolid(vertices, faces, buildDeck(deck, shiftX, shiftZ));
   }
 
+  for (const flight of spec.stairs) {
+    for (const solid of buildStairs(flight, shiftX, shiftZ)) appendSolid(vertices, faces, solid);
+  }
+
   return { spec, vertices, faces, skipped };
 }
 
@@ -235,7 +277,7 @@ export function toMassingObj(spec: MassingSpec, mtllib: string): string {
     '# House massing',
     `# Wall footprint: ${fmt(foot.width)} x ${fmt(foot.depth)} ft (width x depth), centered, base at 0`,
     `# Wings: ${spec.wings.map((wing) => wing.name).join(', ')}`,
-    `# Chimneys: ${spec.chimneys.length}. Decks: ${spec.decks.length}`,
+    `# Chimneys: ${spec.chimneys.length}. Decks: ${spec.decks.length}. Stairs: ${spec.stairs.length}`,
     `# OBJ unit: centimeters (1 ft = ${fmt(CM_PER_FOOT)} cm)`,
     '# Up axis: Y',
     `mtllib ${mtllib}`,
@@ -289,6 +331,7 @@ export function parseMassing(value: unknown): MassingSpec {
     wings: arrayOf(root.wings, 'wings').map((item, index) => parseWing(item, index)),
     chimneys: arrayOf(root.chimneys, 'chimneys').map((item, index) => parseChimney(item, index)),
     decks: arrayOf(root.decks, 'decks').map((item, index) => parseDeck(item, index)),
+    stairs: arrayOf(root.stairs, 'stairs').map((item, index) => parseStair(item, index)),
   };
 }
 
@@ -323,33 +366,35 @@ function chimneyTop(wings: readonly WingSpec[], chimney: ChimneySpec): number {
 }
 
 function buildDeck(deck: DeckSpec, shiftX: number, shiftZ: number): Solid {
-  checkSize(deck.width, deck.depth, 'Deck');
+  const outline = checkOutline(deck.outline);
   if (!(deck.floor > 0) || !Number.isFinite(deck.floor)) throw new Error('Deck floor must be positive');
   if (deck.floor < DECK_THICKNESS_FT) {
     throw new Error('Deck floor is lower than the 1 ft slab');
   }
-  if (!(deck.post > 0) || !Number.isFinite(deck.post)) throw new Error('Post size must be positive');
-  if (!(deck.spacing > 0) || !Number.isFinite(deck.spacing)) throw new Error('Post spacing must be positive');
+  if (deck.posts !== 'none') {
+    if (!(deck.post > 0) || !Number.isFinite(deck.post)) throw new Error('Post size must be positive');
+    if (!(deck.spacing > 0) || !Number.isFinite(deck.spacing)) throw new Error('Post spacing must be positive');
+  }
+  for (const edge of deck.rails) {
+    if (!Number.isInteger(edge) || edge < 0 || edge >= outline.length) {
+      throw new Error('Deck railing edge is not on the outline');
+    }
+  }
 
   const name = slug(deck.name);
-  const x0 = deck.x - shiftX;
-  const z0 = deck.z - shiftZ;
-  const x1 = x0 + deck.width;
-  const z1 = z0 + deck.depth;
+  const placed = outline.map(([x, z]): PlanPoint => [x - shiftX, z - shiftZ]);
   const underside = deck.floor - DECK_THICKNESS_FT;
   const solid = new Solid(`deck_${name}`);
-  addBox(solid, x0, x1, underside, deck.floor, z0, z1, DECK_MATERIAL);
+  addPrism(solid, placed, underside, deck.floor, DECK_MATERIAL);
 
-  if (underside > 1e-8) {
+  if (deck.posts !== 'none' && underside > 1e-8) {
     solid.setObject(`posts_${name}`);
-    for (const [px, pz] of postPoints(deck.width, deck.depth, deck.spacing)) {
-      const cx = x0 + px;
-      const cz = z0 + pz;
+    for (const [px, pz] of postPoints(placed, deck.spacing)) {
       if (deck.posts === 'round') {
-        addCylinder(solid, cx, cz, deck.post / 2, 0, underside, POST_MATERIAL);
+        addCylinder(solid, px, pz, deck.post / 2, 0, underside, POST_MATERIAL);
       } else {
         const half = deck.post / 2;
-        addBox(solid, cx - half, cx + half, 0, underside, cz - half, cz + half, POST_MATERIAL);
+        addBox(solid, px - half, px + half, 0, underside, pz - half, pz + half, POST_MATERIAL);
       }
     }
   }
@@ -357,41 +402,325 @@ function buildDeck(deck: DeckSpec, shiftX: number, shiftZ: number): Solid {
   if (deck.rails.length > 0) {
     solid.setObject(`railing_${name}`);
     const y1 = deck.floor + RAILING_HEIGHT_FT;
-    const t = RAILING_THICKNESS_FT;
     for (const edge of deck.rails) {
-      if (edge === 'front') addBox(solid, x0, x1, deck.floor, y1, z0 - t / 2, z0 + t / 2, RAILING_MATERIAL);
-      if (edge === 'back') addBox(solid, x0, x1, deck.floor, y1, z1 - t / 2, z1 + t / 2, RAILING_MATERIAL);
-      if (edge === 'left') addBox(solid, x0 - t / 2, x0 + t / 2, deck.floor, y1, z0, z1, RAILING_MATERIAL);
-      if (edge === 'right') addBox(solid, x1 - t / 2, x1 + t / 2, deck.floor, y1, z0, z1, RAILING_MATERIAL);
+      const a = placed[edge];
+      const b = placed[(edge + 1) % placed.length];
+      addEdgeRail(solid, a, b, deck.floor, y1, RAILING_THICKNESS_FT, RAILING_MATERIAL);
     }
   }
   return solid;
 }
 
-function postPoints(width: number, depth: number, spacing: number): [number, number][] {
-  const xs = stations(width, spacing);
-  const zs = stations(depth, spacing);
-  const points = new Map<string, [number, number]>();
+function buildStairs(flight: StairSpec, shiftX: number, shiftZ: number): Solid[] {
+  if (!(flight.width > 0) || !Number.isFinite(flight.width)) throw new Error('Stair width must be positive');
+  if (!(flight.from > flight.to) || !Number.isFinite(flight.from) || !Number.isFinite(flight.to)) {
+    throw new Error('A flight of stairs has to step down');
+  }
+  if (!(flight.to >= 0)) throw new Error('Stairs cannot step through the ground');
+  if (!(flight.rise > 0) || !Number.isFinite(flight.rise)) throw new Error('Stair rise must be positive');
+  if (!(flight.tread > 0) || !Number.isFinite(flight.tread)) throw new Error('Stair tread must be positive');
+  const run = Math.hypot(flight.dx, flight.dz);
+  if (!(run > 0)) throw new Error('Stairs need a direction');
+
+  const count = Math.ceil((flight.from - flight.to) / flight.rise - 1e-9);
+  const rise = (flight.from - flight.to) / count;
+  const ux = flight.dx / run;
+  const uz = flight.dz / run;
+  const px = -uz;
+  const pz = ux;
+  const x = flight.x - shiftX;
+  const z = flight.z - shiftZ;
+  const name = slug(flight.name);
+  const at = (along: number, side: number, y: number): Vec3 => [
+    x + ux * along + px * side,
+    y,
+    z + uz * along + pz * side,
+  ];
+  const half = flight.width / 2;
+  const solids: Solid[] = [];
+  for (let step = 0; step < count; step++) {
+    const along0 = step * flight.tread;
+    const along1 = (step + 1) * flight.tread;
+    const y1 = flight.from - step * rise;
+    const y0 = flight.from - (step + 1) * rise;
+    const solid = new Solid(`stair_${name}`);
+    addLocalBox(solid, at, along0, along1, -half, half, y0, y1, [ux, 0, uz], [px, 0, pz], DECK_MATERIAL);
+    solids.push(solid);
+  }
+
+  if (flight.rails) {
+    const solid = new Solid(`railing_${name}`);
+    const length = count * flight.tread;
+    const yAt = (along: number) => flight.from + ((flight.to - flight.from) * along) / length;
+    const along: Vec3 = [ux, 0, uz];
+    const across: Vec3 = [px, 0, pz];
+    for (const side of [half, -half]) {
+      addSlopeRail(solid, at, yAt, side, length, RAILING_HEIGHT_FT, RAILING_THICKNESS_FT, along, across);
+    }
+    solids.push(solid);
+  }
+  return solids;
+}
+
+function postPoints(outline: readonly PlanPoint[], spacing: number): PlanPoint[] {
+  const points = new Map<string, PlanPoint>();
   const add = (x: number, z: number) => {
     points.set(`${round(x)},${round(z)}`, [x, z]);
   };
-  for (const x of xs) {
-    add(x, 0);
-    add(x, depth);
-  }
-  for (const z of zs) {
-    add(0, z);
-    add(width, z);
+  for (let i = 0; i < outline.length; i++) {
+    const a = outline[i];
+    const b = outline[(i + 1) % outline.length];
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const segments = Math.max(1, Math.ceil(length / spacing - 1e-9));
+    for (let step = 0; step < segments; step++) {
+      const t = step / segments;
+      add(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t);
+    }
   }
   return [...points.values()];
 }
 
-function stations(length: number, spacing: number): number[] {
-  const segments = Math.max(1, Math.ceil(length / spacing - 1e-9));
-  const step = length / segments;
-  const out: number[] = [];
-  for (let i = 0; i <= segments; i++) out.push(i * step);
-  return out;
+function signedArea(outline: readonly PlanPoint[]): number {
+  let area = 0;
+  for (let i = 0; i < outline.length; i++) {
+    const [x0, z0] = outline[i];
+    const [x1, z1] = outline[(i + 1) % outline.length];
+    area += x0 * z1 - x1 * z0;
+  }
+  return area / 2;
+}
+
+function checkOutline(outline: readonly PlanPoint[]): PlanPoint[] {
+  if (outline.length < 3) throw new Error('A deck outline needs at least three corners');
+  const points = outline.map(([x, z]): PlanPoint => {
+    if (!Number.isFinite(x) || !Number.isFinite(z)) throw new Error('Deck outline corners must be numbers');
+    return [x, z];
+  });
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i];
+    const b = points[(i + 1) % points.length];
+    if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 1e-6) throw new Error('Deck outline has a zero-length edge');
+  }
+  if (Math.abs(signedArea(points)) < 1e-6) throw new Error('Deck outline has no area');
+  triangulate(points);
+  return points;
+}
+
+/** Ear clip. Throws when the outline crosses itself. */
+function triangulate(outline: readonly PlanPoint[]): number[][] {
+  const ccw = signedArea(outline) > 0;
+  const indices = outline.map((_, index) => index);
+  const triangles: number[][] = [];
+  const convex = (i0: number, i1: number, i2: number) => {
+    const a = outline[i0];
+    const b = outline[i1];
+    const c = outline[i2];
+    const turn = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+    return ccw ? turn > 1e-8 : turn < -1e-8;
+  };
+  const contains = (i0: number, i1: number, i2: number, point: PlanPoint) => {
+    const a = outline[i0];
+    const b = outline[i1];
+    const c = outline[i2];
+    const side = (p: PlanPoint, q: PlanPoint, r: PlanPoint) =>
+      (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+    const ab = side(a, b, point);
+    const bc = side(b, c, point);
+    const ca = side(c, a, point);
+    const neg = ab < -1e-8 || bc < -1e-8 || ca < -1e-8;
+    const pos = ab > 1e-8 || bc > 1e-8 || ca > 1e-8;
+    return !(neg && pos);
+  };
+  let guard = outline.length * outline.length;
+  while (indices.length > 3) {
+    if (--guard < 0) throw new Error('Deck outline crosses itself');
+    let clipped = false;
+    for (let i = 0; i < indices.length; i++) {
+      const i0 = indices[(i + indices.length - 1) % indices.length];
+      const i1 = indices[i];
+      const i2 = indices[(i + 1) % indices.length];
+      if (!convex(i0, i1, i2)) continue;
+      const blocked = indices.some(
+        (index) => index !== i0 && index !== i1 && index !== i2 && contains(i0, i1, i2, outline[index]),
+      );
+      if (blocked) continue;
+      triangles.push([i0, i1, i2]);
+      indices.splice(i, 1);
+      clipped = true;
+      break;
+    }
+    if (!clipped) throw new Error('Deck outline crosses itself');
+  }
+  triangles.push([indices[0], indices[1], indices[2]]);
+  return triangles;
+}
+
+function addPrism(solid: Solid, outline: readonly PlanPoint[], y0: number, y1: number, material: string): void {
+  const area = signedArea(outline);
+  for (const [i0, i1, i2] of triangulate(outline)) {
+    const a = outline[i0];
+    const b = outline[i1];
+    const c = outline[i2];
+    solid.face(
+      [
+        [a[0], y1, a[1]],
+        [b[0], y1, b[1]],
+        [c[0], y1, c[1]],
+      ],
+      material,
+      [0, 1, 0],
+    );
+    solid.face(
+      [
+        [a[0], y0, a[1]],
+        [c[0], y0, c[1]],
+        [b[0], y0, b[1]],
+      ],
+      material,
+      [0, -1, 0],
+    );
+  }
+  for (let i = 0; i < outline.length; i++) {
+    const a = outline[i];
+    const b = outline[(i + 1) % outline.length];
+    const dx = b[0] - a[0];
+    const dz = b[1] - a[1];
+    const outward: Vec3 = area >= 0 ? [dz, 0, -dx] : [-dz, 0, dx];
+    solid.face(
+      [
+        [a[0], y0, a[1]],
+        [b[0], y0, b[1]],
+        [b[0], y1, b[1]],
+        [a[0], y1, a[1]],
+      ],
+      material,
+      outward,
+    );
+  }
+}
+
+function addEdgeRail(
+  solid: Solid,
+  a: PlanPoint,
+  b: PlanPoint,
+  y0: number,
+  y1: number,
+  thickness: number,
+  material: string,
+): void {
+  const dx = b[0] - a[0];
+  const dz = b[1] - a[1];
+  const length = Math.hypot(dx, dz);
+  const ux = dx / length;
+  const uz = dz / length;
+  const px = -dz / length;
+  const pz = dx / length;
+  addLocalBox(
+    solid,
+    (along, side, y) => [a[0] + ux * along + px * side, y, a[1] + uz * along + pz * side],
+    0,
+    length,
+    -thickness / 2,
+    thickness / 2,
+    y0,
+    y1,
+    [ux, 0, uz],
+    [px, 0, pz],
+    material,
+  );
+}
+
+function addSlopeRail(
+  solid: Solid,
+  at: (along: number, side: number, y: number) => Vec3,
+  yAt: (along: number) => number,
+  side: number,
+  length: number,
+  height: number,
+  thickness: number,
+  along: Vec3,
+  across: Vec3,
+): void {
+  const y0 = yAt(0);
+  const y1 = yAt(length);
+  const s0 = side - thickness / 2;
+  const s1 = side + thickness / 2;
+  const corner = (distance: number, s: number, y: number) => at(distance, s, y);
+  solid.face(
+    [corner(0, s0, y0), corner(length, s0, y1), corner(length, s1, y1), corner(0, s1, y0)],
+    RAILING_MATERIAL,
+    [0, -1, 0],
+  );
+  solid.face(
+    [corner(0, s0, y0 + height), corner(0, s1, y0 + height), corner(length, s1, y1 + height), corner(length, s0, y1 + height)],
+    RAILING_MATERIAL,
+    [0, 1, 0],
+  );
+  solid.face(
+    [corner(0, s0, y0), corner(0, s0, y0 + height), corner(length, s0, y1 + height), corner(length, s0, y1)],
+    RAILING_MATERIAL,
+    [-across[0], 0, -across[2]],
+  );
+  solid.face(
+    [corner(0, s1, y0), corner(length, s1, y1), corner(length, s1, y1 + height), corner(0, s1, y0 + height)],
+    RAILING_MATERIAL,
+    across,
+  );
+  solid.face(
+    [corner(0, s0, y0), corner(0, s1, y0), corner(0, s1, y0 + height), corner(0, s0, y0 + height)],
+    RAILING_MATERIAL,
+    [-along[0], 0, -along[2]],
+  );
+  solid.face(
+    [corner(length, s0, y1), corner(length, s0, y1 + height), corner(length, s1, y1 + height), corner(length, s1, y1)],
+    RAILING_MATERIAL,
+    along,
+  );
+}
+
+function addLocalBox(
+  solid: Solid,
+  at: (along: number, side: number, y: number) => Vec3,
+  along0: number,
+  along1: number,
+  side0: number,
+  side1: number,
+  y0: number,
+  y1: number,
+  along: Vec3,
+  side: Vec3,
+  material: string,
+): void {
+  solid.face(
+    [at(along0, side0, y0), at(along1, side0, y0), at(along1, side1, y0), at(along0, side1, y0)],
+    material,
+    [0, -1, 0],
+  );
+  solid.face(
+    [at(along0, side0, y1), at(along0, side1, y1), at(along1, side1, y1), at(along1, side0, y1)],
+    material,
+    [0, 1, 0],
+  );
+  solid.face(
+    [at(along0, side0, y0), at(along0, side0, y1), at(along0, side1, y1), at(along0, side1, y0)],
+    material,
+    [-along[0], 0, -along[2]],
+  );
+  solid.face(
+    [at(along1, side0, y0), at(along1, side1, y0), at(along1, side1, y1), at(along1, side0, y1)],
+    material,
+    along,
+  );
+  solid.face(
+    [at(along0, side0, y0), at(along1, side0, y0), at(along1, side0, y1), at(along0, side0, y1)],
+    material,
+    [-side[0], 0, -side[2]],
+  );
+  solid.face(
+    [at(along0, side1, y0), at(along0, side1, y1), at(along1, side1, y1), at(along1, side1, y0)],
+    material,
+    side,
+  );
 }
 
 class Solid {
@@ -674,17 +1003,17 @@ function parseOpening(value: unknown, wingIndex: number, index: number): Opening
   if (!WALLS.includes(wall as WallId)) {
     throw new Error(`wings[${wingIndex}].openings[${index}].wall is not a wall`);
   }
-  const unitsRaw = raw.units;
-  if (!Array.isArray(unitsRaw) || unitsRaw.length === 0) {
-    throw new Error(`wings[${wingIndex}].openings[${index}].units must list a width for each unit`);
-  }
+  const units = arrayOf(raw.units, `wings[${wingIndex}].openings[${index}].units`).map((unit, unitIndex) =>
+    finite(unit, `opening ${index} unit ${unitIndex + 1}`),
+  );
+  if (units.length === 0) throw new Error(`opening ${index} needs at least one unit`);
   return {
     kind,
     wall: wall as WallId,
     offset: finite(raw.offset, `opening ${index} offset`),
     sill: finite(raw.sill, `opening ${index} sill`),
     height: finite(raw.height, `opening ${index} height`),
-    units: unitsRaw.map((item, unitIndex) => finite(item, `opening ${index} unit ${unitIndex}`)),
+    units,
   };
 }
 
@@ -703,22 +1032,46 @@ function parseChimney(value: unknown, index: number): ChimneySpec {
 function parseDeck(value: unknown, index: number): DeckSpec {
   const raw = record(value, `decks[${index}]`);
   const posts = raw.posts;
-  if (!POSTS.includes(posts as PostKind)) throw new Error(`decks[${index}].posts is not square or round`);
+  if (!POSTS.includes(posts as PostKind)) throw new Error(`decks[${index}].posts is not square, round, or none`);
+  const outline = arrayOf(raw.outline, `decks[${index}].outline`).map((point, pointIndex) => {
+    const pair = arrayOf(point, `decks[${index}].outline[${pointIndex}]`);
+    if (pair.length !== 2) throw new Error(`decks[${index}].outline[${pointIndex}] needs an x and a z`);
+    return [
+      finite(pair[0], `decks[${index}].outline[${pointIndex}].x`),
+      finite(pair[1], `decks[${index}].outline[${pointIndex}].z`),
+    ] as PlanPoint;
+  });
   const rails = arrayOf(raw.rails, `decks[${index}].rails`).map((edge) => {
-    if (!EDGES.includes(edge as DeckEdge)) throw new Error(`decks[${index}] has a railing edge that is not a side`);
-    return edge as DeckEdge;
+    if (typeof edge !== 'number' || !Number.isInteger(edge)) {
+      throw new Error(`decks[${index}] railing edge must be an outline index`);
+    }
+    return edge;
   });
   return {
     name: parseName(raw.name, `decks[${index}]`),
-    x: finite(raw.x, `decks[${index}].x`),
-    z: finite(raw.z, `decks[${index}].z`),
-    width: finite(raw.width, `decks[${index}].width`),
-    depth: finite(raw.depth, `decks[${index}].depth`),
+    outline,
     floor: finite(raw.floor, `decks[${index}].floor`),
     posts: posts as PostKind,
     post: finite(raw.post, `decks[${index}].post`),
     spacing: finite(raw.spacing, `decks[${index}].spacing`),
     rails,
+  };
+}
+
+function parseStair(value: unknown, index: number): StairSpec {
+  const raw = record(value, `stairs[${index}]`);
+  return {
+    name: parseName(raw.name, `stairs[${index}]`),
+    x: finite(raw.x, `stairs[${index}].x`),
+    z: finite(raw.z, `stairs[${index}].z`),
+    dx: finite(raw.dx, `stairs[${index}].dx`),
+    dz: finite(raw.dz, `stairs[${index}].dz`),
+    width: finite(raw.width, `stairs[${index}].width`),
+    from: finite(raw.from, `stairs[${index}].from`),
+    to: finite(raw.to, `stairs[${index}].to`),
+    rise: finite(raw.rise, `stairs[${index}].rise`),
+    tread: finite(raw.tread, `stairs[${index}].tread`),
+    rails: raw.rails === true,
   };
 }
 
