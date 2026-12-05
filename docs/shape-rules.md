@@ -117,6 +117,22 @@ Decks can stack. An upper deck can be the roof of a covered patio below. The sla
 
 A window or a door still belongs to one wing's wall.
 
+## Window shapes
+
+Proposed 2026-12-04. From Scott's feedback. Awaiting Scott's confirmation.
+
+Each window has its own width, height, and sill height. Windows on a house are not all the same size. Tall, short, wide, and narrow units are normal.
+
+A window on a gable end may sit above the eave when the whole rectangle stays inside the gable triangle.
+
+## Window groups
+
+Proposed 2026-12-04. From Scott's feedback. Awaiting Scott's confirmation.
+
+When several windows are together, they sit side by side and touch as one group. There is no wall between them. They share a sill and a head height. Each unit can have its own width. A group is placed by one offset on the wall.
+
+A group is a row of adjacent proud boxes. A single window is a group of one unit. Doors can be in a group too, such as French doors beside windows.
+
 ## Later
 
 Not a rule. More complex roofs (intersecting wings, valleys, dormers) may need refining later.
