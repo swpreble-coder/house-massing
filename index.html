@@ -21,6 +21,7 @@
             <button id="add-wing" type="button">Add wing</button>
             <button id="add-chimney" type="button">Add chimney</button>
             <button id="add-deck" type="button">Add deck</button>
+            <button id="add-stair" type="button">Add stairs</button>
             <button id="remove-part" type="button">Remove</button>
           </div>
         </div>
@@ -32,7 +33,7 @@
           Width (ft)
           <input id="width" type="number" min="0" step="any" />
         </label>
-        <label>
+        <label id="depth-field">
           Depth (ft)
           <input id="depth" type="number" min="0" step="any" />
         </label>
@@ -85,6 +86,7 @@
           <select id="post-kind">
             <option value="square">Square</option>
             <option value="round">Round</option>
+            <option value="none">None</option>
           </select>
         </label>
         <label id="post-size-field" hidden>
@@ -102,6 +104,41 @@
           <label><input class="rail" type="checkbox" value="left" /> Left</label>
           <label><input class="rail" type="checkbox" value="right" /> Right</label>
         </fieldset>
+        <div id="outline-field" hidden>
+          <h2>Outline</h2>
+          <p class="note">Corners in order. Editing width or depth replaces them with a rectangle.</p>
+          <div id="outline-list"></div>
+          <button id="add-point" type="button">Add corner</button>
+        </div>
+        <label id="stair-from-field" hidden>
+          Top (ft)
+          <input id="stair-from" type="number" min="0" step="any" />
+        </label>
+        <label id="stair-to-field" hidden>
+          Bottom (ft)
+          <input id="stair-to" type="number" min="0" step="any" />
+        </label>
+        <label id="stair-rise-field" hidden>
+          Rise (ft)
+          <input id="stair-rise" type="number" min="0" step="any" />
+        </label>
+        <label id="stair-tread-field" hidden>
+          Tread (ft)
+          <input id="stair-tread" type="number" min="0" step="any" />
+        </label>
+        <label id="heading-field" hidden>
+          Down toward
+          <select id="heading">
+            <option value="x+">Right (+X)</option>
+            <option value="x-">Left (−X)</option>
+            <option value="z+">Rear (+Z)</option>
+            <option value="z-">Front (−Z)</option>
+          </select>
+        </label>
+        <label id="stair-rail-field" hidden>
+          <input id="stair-rail" type="checkbox" />
+          Railing
+        </label>
         <p id="roof-readout" class="note"></p>
         <div id="openings">
           <h2>Windows and doors</h2>

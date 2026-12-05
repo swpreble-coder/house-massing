@@ -17,14 +17,18 @@ import {
   CHIMNEY_RISE_FT,
   DECK_THICKNESS_FT,
   RAILING_HEIGHT_FT,
+  STEP_RISE_FT,
+  STEP_TREAD_FT,
   buildMassing,
   isPlainHouse,
   meshBounds,
+  rectOutline,
   toMassingMtl,
   toMassingObj,
   wallFootprint,
   type DeckEdge,
   type MassingSpec,
+  type PlanPoint,
   type PostKind,
   type WingSpec,
 } from './geometry/massing';
@@ -65,6 +69,15 @@ const form = required<HTMLFormElement>('dims');
 const railInputs = Object.fromEntries(
   [...document.querySelectorAll<HTMLInputElement>('#rail-field .rail')].map((input) => [input.value, input]),
 ) as Record<DeckEdge, HTMLInputElement>;
+const outlineList = required<HTMLDivElement>('outline-list');
+const stairFromInput = required<HTMLInputElement>('stair-from');
+const stairToInput = required<HTMLInputElement>('stair-to');
+const stairRiseInput = required<HTMLInputElement>('stair-rise');
+const stairTreadInput = required<HTMLInputElement>('stair-tread');
+const headingSelect = required<HTMLSelectElement>('heading');
+const stairRailInput = required<HTMLInputElement>('stair-rail');
+
+const CARDINAL_EDGE: Record<DeckEdge, number> = { front: 0, right: 1, back: 2, left: 3 };
 
 const preview = mountPreview(required<HTMLDivElement>('viewport'));
 const inputs = { width: widthInput, depth: depthInput, height: heightInput };
@@ -111,14 +124,32 @@ interface DeckModel {
   z: number;
   width: number;
   depth: number;
+  /** When true, the width and depth fields own the outline. */
+  rect: boolean;
+  outline: PlanPoint[];
   floor: number;
   posts: PostKind;
   post: number;
   spacing: number;
-  rails: DeckEdge[];
+  rails: number[];
 }
 
-type PartKind = 'wing' | 'chimney' | 'deck';
+interface StairModel {
+  id: string;
+  name: string;
+  x: number;
+  z: number;
+  dx: number;
+  dz: number;
+  width: number;
+  from: number;
+  to: number;
+  rise: number;
+  tread: number;
+  rails: boolean;
+}
+
+type PartKind = 'wing' | 'chimney' | 'deck' | 'stair';
 
 const wings: WingModel[] = [
   {
@@ -143,6 +174,7 @@ const wings: WingModel[] = [
 ];
 const chimneys: ChimneyModel[] = [];
 const decks: DeckModel[] = [];
+const stairs: StairModel[] = [];
 let selection: { kind: PartKind; id: string } = { kind: 'wing', id: wings[0].id };
 let rows: OpeningRow[] = wings[0].openings;
 
@@ -191,8 +223,8 @@ function asHouse(wing: WingModel): HouseSpec {
       wall: row.wall,
       offset: row.offset,
       sill: row.sill,
-      height: row.height,
       units: row.units,
+      height: row.height,
     })),
   };
 }
@@ -214,15 +246,25 @@ function massingFromModels(): MassingSpec {
     })),
     decks: decks.map((deck) => ({
       name: deck.name,
-      x: deck.x,
-      z: deck.z,
-      width: deck.width,
-      depth: deck.depth,
+      outline: deck.outline.map((point) => [point[0], point[1]] as PlanPoint),
       floor: deck.floor,
       posts: deck.posts,
       post: deck.post,
       spacing: deck.spacing,
       rails: deck.rails,
+    })),
+    stairs: stairs.map((flight) => ({
+      name: flight.name,
+      x: flight.x,
+      z: flight.z,
+      dx: flight.dx,
+      dz: flight.dz,
+      width: flight.width,
+      from: flight.from,
+      to: flight.to,
+      rise: flight.rise,
+      tread: flight.tread,
+      rails: flight.rails,
     })),
   };
 }
@@ -230,9 +272,10 @@ function massingFromModels(): MassingSpec {
 function pullForm(): string | null {
   const x = readFinite(planXInput);
   const z = readFinite(planZInput);
+  if (x === null || z === null) return 'Enter a plan position.';
+  if (selection.kind === 'stair') return pullStair(x, z);
   const width = readPositive(widthInput);
   const depth = readPositive(depthInput);
-  if (x === null || z === null) return 'Enter a plan position.';
   if (width === null || depth === null) return 'Enter a width and depth greater than zero.';
   if (selection.kind === 'wing') return pullWing(x, z, width, depth);
   if (selection.kind === 'chimney') return pullChimney(x, z, width, depth);
@@ -286,23 +329,69 @@ function pullDeck(x: number, z: number, width: number, depth: number): string | 
   const deck = decks.find((item) => item.id === selection.id);
   if (!deck) return 'Choose a deck.';
   deck.name = partName('deck');
-  deck.x = x;
-  deck.z = z;
-  deck.width = width;
-  deck.depth = depth;
   deck.floor = floor;
-  deck.posts = postKindSelect.value === 'round' ? 'round' : 'square';
+  deck.posts = postKindSelect.value === 'round' ? 'round' : postKindSelect.value === 'none' ? 'none' : 'square';
   deck.post = post;
   deck.spacing = spacing;
-  deck.rails = (['front', 'back', 'left', 'right'] as const).filter((edge) => railInputs[edge].checked);
+  if (deck.rect) {
+    deck.x = x;
+    deck.z = z;
+    deck.width = width;
+    deck.depth = depth;
+    deck.outline = rectOutline(x, z, width, depth);
+    deck.rails = (['front', 'right', 'back', 'left'] as const)
+      .filter((edge) => railInputs[edge].checked)
+      .map((edge) => CARDINAL_EDGE[edge]);
+  }
   return null;
+}
+
+function pullStair(x: number, z: number): string | null {
+  const width = readPositive(widthInput);
+  const from = readPositive(stairFromInput);
+  const to = readNonNegative(stairToInput);
+  const rise = readPositive(stairRiseInput);
+  const tread = readPositive(stairTreadInput);
+  if (width === null) return 'Enter a stair width greater than zero.';
+  if (from === null || to === null || from <= to) return 'Stairs step down from a higher level.';
+  if (rise === null || tread === null) return 'Enter a rise and a tread greater than zero.';
+  const flight = stairs.find((item) => item.id === selection.id);
+  if (!flight) return 'Choose a flight of stairs.';
+  const [dx, dz] = headingVector(headingSelect.value);
+  flight.name = partName('stairs');
+  flight.x = x;
+  flight.z = z;
+  flight.dx = dx;
+  flight.dz = dz;
+  flight.width = width;
+  flight.from = from;
+  flight.to = to;
+  flight.rise = rise;
+  flight.tread = tread;
+  flight.rails = stairRailInput.checked;
+  return null;
+}
+
+function headingVector(heading: string): [number, number] {
+  if (heading === 'x-') return [-1, 0];
+  if (heading === 'z+') return [0, 1];
+  if (heading === 'z-') return [0, -1];
+  return [1, 0];
+}
+
+function headingName(dx: number, dz: number): string {
+  if (Math.abs(dx) >= Math.abs(dz)) return dx >= 0 ? 'x+' : 'x-';
+  return dz >= 0 ? 'z+' : 'z-';
 }
 
 function showFields(kind: PartKind) {
   const wing = kind === 'wing';
   const chimney = kind === 'chimney';
   const deck = kind === 'deck';
+  const stair = kind === 'stair';
+  const deckModel = deck ? decks.find((item) => item.id === selection.id) : undefined;
   const fields: [string, boolean][] = [
+    ['depth-field', !stair],
     ['height-field', wing],
     ['roof-field', wing],
     ['pitch-field', wing],
@@ -314,7 +403,14 @@ function showFields(kind: PartKind) {
     ['post-kind-field', deck],
     ['post-size-field', deck],
     ['spacing-field', deck],
-    ['rail-field', deck],
+    ['rail-field', deck && deckModel?.rect === true],
+    ['outline-field', deck],
+    ['stair-from-field', stair],
+    ['stair-to-field', stair],
+    ['stair-rise-field', stair],
+    ['stair-tread-field', stair],
+    ['heading-field', stair],
+    ['stair-rail-field', stair],
   ];
   for (const [id, on] of fields) required<HTMLElement>(id).hidden = !on;
 }
@@ -344,6 +440,20 @@ function loadForm() {
     riseInput.value = formatFeet(chimney.rise);
     return;
   }
+  if (selection.kind === 'stair') {
+    const flight = stairs.find((item) => item.id === selection.id) ?? stairs[0];
+    nameInput.value = flight.name;
+    planXInput.value = formatFeet(flight.x);
+    planZInput.value = formatFeet(flight.z);
+    widthInput.value = formatFeet(flight.width);
+    stairFromInput.value = formatFeet(flight.from);
+    stairToInput.value = formatFeet(flight.to);
+    stairRiseInput.value = formatFeet(flight.rise);
+    stairTreadInput.value = formatFeet(flight.tread);
+    headingSelect.value = headingName(flight.dx, flight.dz);
+    stairRailInput.checked = flight.rails;
+    return;
+  }
   const deck = decks.find((item) => item.id === selection.id) ?? decks[0];
   nameInput.value = deck.name;
   planXInput.value = formatFeet(deck.x);
@@ -354,8 +464,8 @@ function loadForm() {
   postKindSelect.value = deck.posts;
   postSizeInput.value = formatFeet(deck.post);
   spacingInput.value = formatFeet(deck.spacing);
-  for (const edge of ['front', 'back', 'left', 'right'] as const) {
-    railInputs[edge].checked = deck.rails.includes(edge);
+  for (const edge of ['front', 'right', 'back', 'left'] as const) {
+    railInputs[edge].checked = deck.rails.includes(CARDINAL_EDGE[edge]);
   }
 }
 
@@ -367,6 +477,7 @@ function select(kind: PartKind, id: string) {
   }
   loadForm();
   refresh();
+  if (kind === 'deck') renderOutline();
 }
 
 function renderParts() {
@@ -383,6 +494,7 @@ function renderParts() {
   for (const wing of wings) add('wing', wing.id, `Wing ${wing.name}`);
   for (const chimney of chimneys) add('chimney', chimney.id, `Chimney ${chimney.name}`);
   for (const deck of decks) add('deck', deck.id, `Deck ${deck.name}`);
+  for (const flight of stairs) add('stair', flight.id, `Stairs ${flight.name}`);
   removeButton.disabled = selection.kind === 'wing' && wings.length === 1;
 }
 
@@ -445,10 +557,15 @@ function refresh() {
     const chimney = spec.chimneys[chimneys.findIndex((row) => row.id === selection.id)];
     viewCaption.textContent = `Chimney ${chimney.name}, ${formatNumber(chimney.width)} × ${formatNumber(chimney.depth)} ft`;
     roofReadout.textContent = `${formatNumber(chimney.rise)} ft above the highest roof under it.`;
-  } else {
+  } else if (selection.kind === 'deck') {
     const deck = spec.decks[decks.findIndex((row) => row.id === selection.id)];
     viewCaption.textContent = `Deck ${deck.name}, floor at ${formatNumber(deck.floor)} ft`;
-    roofReadout.textContent = `Slab ${formatNumber(DECK_THICKNESS_FT)} ft thick. Railing ${formatNumber(RAILING_HEIGHT_FT)} ft on ${deck.rails.length} edge${deck.rails.length === 1 ? '' : 's'}.`;
+    roofReadout.textContent = `Slab ${formatNumber(DECK_THICKNESS_FT)} ft thick. ${deck.outline.length} corners. Railing ${formatNumber(RAILING_HEIGHT_FT)} ft on ${deck.rails.length} edge${deck.rails.length === 1 ? '' : 's'}.`;
+  } else {
+    const flight = spec.stairs[stairs.findIndex((row) => row.id === selection.id)];
+    const count = Math.ceil((flight.from - flight.to) / flight.rise - 1e-9);
+    viewCaption.textContent = `Stairs ${flight.name}, ${count} steps from ${formatNumber(flight.from)} ft to ${formatNumber(flight.to)} ft`;
+    roofReadout.textContent = `Rise ${formatNumber(flight.rise)} ft, tread ${formatNumber(flight.tread)} ft, ${formatNumber(flight.width)} ft wide.`;
   }
   preview.setMassing(spec);
 }
@@ -512,52 +629,48 @@ function renderOpenings() {
       wall.append(option);
     }
     wall.value = row.wall;
+    const unitsWrap = document.createElement('label');
+    unitsWrap.textContent = 'Units';
+    const units = document.createElement('input');
+    units.type = 'number';
+    units.min = '1';
+    units.step = '1';
+    units.value = String(row.units.length);
+    units.setAttribute('aria-label', `${legend(row)} units`);
+    unitsWrap.append(units);
     const remove = document.createElement('button');
     remove.type = 'button';
     remove.className = 'opening-remove';
     remove.textContent = 'Remove';
-    head.append(kind, wall, remove);
+    head.append(kind, wall, unitsWrap, remove);
 
     const grid = document.createElement('div');
     grid.className = 'opening-grid';
-    const countWrap = document.createElement('label');
-    countWrap.textContent = 'Units';
-    const count = document.createElement('input');
-    count.type = 'number';
-    count.min = '1';
-    count.step = '1';
-    count.value = String(row.units.length);
-    count.setAttribute('aria-label', `${legend(row)} units`);
-    countWrap.append(count);
-    grid.append(countWrap);
-
-    row.units.forEach((unit, index) => {
+    row.units.forEach((width, index) => {
+      const label = row.units.length > 1 ? `Width ${index + 1}` : 'Width';
       const wrap = document.createElement('label');
-      const label = row.units.length === 1 ? 'Width' : `Unit ${index + 1}`;
       wrap.textContent = label;
       const input = document.createElement('input');
       input.type = 'number';
       input.step = 'any';
       input.min = '0';
-      input.value = formatFeet(unit);
+      input.value = formatFeet(width);
       input.setAttribute('aria-label', `${legend(row)} ${label.toLowerCase()}`);
       wrap.append(input);
       grid.append(wrap);
       input.addEventListener('input', () => {
-        pin();
+        row.pinned = true;
         const value = Number(input.value);
         if (!Number.isFinite(value)) return;
         row.units[index] = value;
         refresh();
       });
     });
-
-    const fields: [keyof OpeningSpec, string][] = [
+    const fields: [keyof OpeningRow, string][] = [
       ['height', 'Height'],
       ['offset', 'From left'],
       ['sill', 'Sill'],
     ];
-    const inputsByName = new Map<string, HTMLInputElement>();
     for (const [key, label] of fields) {
       const wrap = document.createElement('label');
       wrap.textContent = label;
@@ -569,7 +682,13 @@ function renderOpenings() {
       input.setAttribute('aria-label', `${legend(row)} ${label.toLowerCase()}`);
       wrap.append(input);
       grid.append(wrap);
-      inputsByName.set(key, input);
+      input.addEventListener('input', () => {
+        row.pinned = true;
+        const value = Number(input.value);
+        if (!Number.isFinite(value)) return;
+        if (key === 'height' || key === 'offset' || key === 'sill') row[key] = value;
+        refresh();
+      });
     }
 
     const warn = document.createElement('p');
@@ -578,42 +697,28 @@ function renderOpenings() {
     warn.hidden = true;
     warn.textContent = 'This opening sits outside the wall, so it is left out of the file.';
 
-    const pin = () => {
-      row.pinned = true;
-    };
-    count.addEventListener('input', () => {
-      const next = Math.round(Number(count.value));
-      if (!Number.isFinite(next) || next < 1) return;
-      pin();
-      const last = row.units[row.units.length - 1] ?? 3;
-      while (row.units.length < next) row.units.push(last);
-      row.units.splice(next);
-      renderOpenings();
-      refresh();
-    });
     kind.addEventListener('change', () => {
-      pin();
+      row.pinned = true;
       row.kind = kind.value === 'door' ? 'door' : 'window';
       renderOpenings();
       refresh();
     });
     wall.addEventListener('change', () => {
-      pin();
+      row.pinned = true;
       row.wall = wall.value as WallId;
       renderOpenings();
       refresh();
     });
-    for (const [key, input] of inputsByName) {
-      input.addEventListener('input', () => {
-        pin();
-        const value = Number(input.value);
-        if (!Number.isFinite(value)) return;
-        if (key === 'height' || key === 'offset' || key === 'sill') {
-          row[key] = value;
-        }
-        refresh();
-      });
-    }
+    units.addEventListener('change', () => {
+      row.pinned = true;
+      const count = Math.max(1, Math.round(Number(units.value)));
+      if (!Number.isFinite(count)) return;
+      const last = row.units[row.units.length - 1] ?? 3;
+      while (row.units.length < count) row.units.push(last);
+      row.units.splice(count);
+      renderOpenings();
+      refresh();
+    });
     remove.addEventListener('click', () => {
       const traceId = row.traceId;
       const at = rows.indexOf(row);
@@ -626,18 +731,6 @@ function renderOpenings() {
     card.append(head, grid, warn);
     openingList.append(card);
   });
-}
-
-function groupFromTrace(opening: TracedOpening): Omit<OpeningRow, 'id' | 'pinned'> {
-  return {
-    traceId: opening.traceId,
-    kind: opening.kind,
-    wall: opening.wall,
-    offset: opening.offset,
-    sill: opening.sill,
-    height: opening.height,
-    units: [opening.width],
-  };
 }
 
 function sameOpening(row: OpeningRow, opening: TracedOpening): boolean {
@@ -693,12 +786,27 @@ function applyTrace(update: TraceUpdate) {
   for (const opening of update.openings) {
     const existing = rows.find((row) => row.traceId === opening.traceId);
     if (!existing) {
-      rows.push({ ...groupFromTrace(opening), id: nextId(), pinned: false });
+      rows.push({
+        id: nextId(),
+        pinned: false,
+        traceId: opening.traceId,
+        kind: opening.kind,
+        wall: opening.wall,
+        offset: opening.offset,
+        sill: opening.sill,
+        height: opening.height,
+        units: [opening.width],
+      });
       structure = true;
       continue;
     }
     if (existing.pinned || sameOpening(existing, opening)) continue;
-    Object.assign(existing, groupFromTrace(opening));
+    existing.kind = opening.kind;
+    existing.wall = opening.wall;
+    existing.offset = opening.offset;
+    existing.sill = opening.sill;
+    existing.height = opening.height;
+    existing.units = [opening.width];
     structure = true;
   }
   if (structure) renderOpenings();
@@ -706,25 +814,38 @@ function applyTrace(update: TraceUpdate) {
 }
 
 form.addEventListener('submit', (event) => event.preventDefault());
+function onShapeInput() {
+  if (selection.kind === 'deck') {
+    const deck = decks.find((item) => item.id === selection.id);
+    if (deck) deck.rect = true;
+  }
+  refresh();
+  if (selection.kind === 'deck') renderOutline();
+}
+for (const input of [widthInput, depthInput, planXInput, planZInput]) {
+  input.addEventListener('input', onShapeInput);
+}
 for (const input of [
-  widthInput,
-  depthInput,
   heightInput,
   pitchInput,
   overhangInput,
-  planXInput,
-  planZInput,
   nameInput,
   riseInput,
   floorInput,
   postSizeInput,
   spacingInput,
+  stairFromInput,
+  stairToInput,
+  stairRiseInput,
+  stairTreadInput,
 ]) {
   input.addEventListener('input', refresh);
 }
 roofSelect.addEventListener('change', refresh);
 ridgeSelect.addEventListener('change', refresh);
 postKindSelect.addEventListener('change', refresh);
+headingSelect.addEventListener('change', refresh);
+stairRailInput.addEventListener('change', refresh);
 for (const input of Object.values(railInputs)) input.addEventListener('change', refresh);
 
 required<HTMLButtonElement>('add-window').addEventListener('click', () => {
@@ -736,8 +857,8 @@ required<HTMLButtonElement>('add-window').addEventListener('click', () => {
     wall: 'front',
     offset: 0,
     sill: 3,
-    height: 4,
     units: [4],
+    height: 4,
   });
   renderOpenings();
   refresh();
@@ -751,8 +872,8 @@ required<HTMLButtonElement>('add-door').addEventListener('click', () => {
     wall: 'front',
     offset: 0,
     sill: 0,
-    height: 7,
     units: [3],
+    height: 7,
   });
   renderOpenings();
   refresh();
@@ -796,14 +917,43 @@ required<HTMLButtonElement>('add-deck').addEventListener('click', () => {
     z: 0,
     width: 12,
     depth: 10,
+    rect: true,
+    outline: rectOutline(0, 0, 12, 10),
     floor: 4,
     posts: 'round',
     post: 1,
     spacing: 8,
-    rails: ['front', 'back', 'left', 'right'],
+    rails: [0, 1, 2, 3],
   };
   decks.push(deck);
   select('deck', deck.id);
+});
+required<HTMLButtonElement>('add-stair').addEventListener('click', () => {
+  const flight: StairModel = {
+    id: nextId(),
+    name: String(stairs.length + 1),
+    x: 0,
+    z: 0,
+    dx: 0,
+    dz: 1,
+    width: 4,
+    from: 4,
+    to: 0,
+    rise: STEP_RISE_FT,
+    tread: STEP_TREAD_FT,
+    rails: true,
+  };
+  stairs.push(flight);
+  select('stair', flight.id);
+});
+required<HTMLButtonElement>('add-point').addEventListener('click', () => {
+  const deck = decks.find((item) => item.id === selection.id);
+  if (!deck) return;
+  const last = deck.outline[deck.outline.length - 1] ?? [deck.x, deck.z];
+  deck.rect = false;
+  deck.outline.push([last[0] + 2, last[1]]);
+  renderOutline();
+  refresh();
 });
 removeButton.addEventListener('click', () => {
   if (selection.kind === 'wing') {
@@ -816,12 +966,79 @@ removeButton.addEventListener('click', () => {
   if (selection.kind === 'chimney') {
     const at = chimneys.findIndex((item) => item.id === selection.id);
     if (at >= 0) chimneys.splice(at, 1);
-  } else {
+  } else if (selection.kind === 'deck') {
     const at = decks.findIndex((item) => item.id === selection.id);
     if (at >= 0) decks.splice(at, 1);
+  } else {
+    const at = stairs.findIndex((item) => item.id === selection.id);
+    if (at >= 0) stairs.splice(at, 1);
   }
   select('wing', wings[0].id);
 });
+
+function renderOutline() {
+  const deck = decks.find((item) => item.id === selection.id);
+  outlineList.replaceChildren();
+  if (!deck || selection.kind !== 'deck') return;
+  deck.outline.forEach((point, index) => {
+    const row = document.createElement('div');
+    row.className = 'outline-point';
+    for (const [axis, label] of [
+      [0, 'X'],
+      [1, 'Z'],
+    ] as const) {
+      const wrap = document.createElement('label');
+      wrap.textContent = `${label} ${index + 1}`;
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.step = 'any';
+      input.value = formatFeet(point[axis]);
+      input.setAttribute('aria-label', `Corner ${index + 1} ${label}`);
+      input.addEventListener('input', () => {
+        const wasRect = deck.rect;
+        deck.rect = false;
+        const value = Number(input.value);
+        if (Number.isFinite(value)) deck.outline[index][axis] = value;
+        refresh();
+        if (wasRect) renderOutline();
+      });
+      wrap.append(input);
+      row.append(wrap);
+    }
+    if (!deck.rect) {
+      const rail = document.createElement('label');
+      rail.className = 'outline-rail';
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.checked = deck.rails.includes(index);
+      box.setAttribute('aria-label', `Rail edge ${index + 1}`);
+      box.addEventListener('change', () => {
+        deck.rect = false;
+        deck.rails = box.checked ? [...deck.rails, index].sort((a, b) => a - b) : deck.rails.filter((edge) => edge !== index);
+        refresh();
+      });
+      rail.append(box, document.createTextNode('Rail'));
+      row.append(rail);
+    }
+    if (deck.outline.length > 3) {
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'opening-remove';
+      remove.textContent = 'Remove';
+      remove.addEventListener('click', () => {
+        deck.rect = false;
+        deck.outline.splice(index, 1);
+        deck.rails = deck.rails
+          .filter((edge) => edge !== index)
+          .map((edge) => (edge > index ? edge - 1 : edge));
+        renderOutline();
+        refresh();
+      });
+      row.append(remove);
+    }
+    outlineList.append(row);
+  });
+}
 
 exportButton.addEventListener('click', () => {
   if (pullForm()) return;

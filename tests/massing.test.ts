@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { CM_PER_FOOT, WALLS_MATERIAL, faceNormal } from '../src/geometry/box';
-import { SAMPLE_HOUSE, buildHouse, toHouseMtl, toHouseObj } from '../src/geometry/house';
+import { SAMPLE_HOUSE, buildHouse, maxRoofHeight, toHouseMtl, toHouseObj } from '../src/geometry/house';
 import {
   CHIMNEY_MATERIAL,
   CHIMNEY_RISE_FT,
@@ -12,16 +12,20 @@ import {
   RAILING_HEIGHT_FT,
   RAILING_MATERIAL,
   RAILING_THICKNESS_FT,
+  STEP_RISE_FT,
+  STEP_TREAD_FT,
   buildMassing,
   isPlainHouse,
   meshBounds,
   parseMassing,
+  rectOutline,
   singleWing,
   toMassingMtl,
   toMassingObj,
   wallFootprint,
   type DeckSpec,
   type MassingSpec,
+  type StairSpec,
   type WingSpec,
 } from '../src/geometry/massing';
 import { parseObj, type ParsedFace, type ParsedObj } from '../src/geometry/parseObj';
@@ -117,6 +121,7 @@ describe('wings', () => {
       ],
       chimneys: [],
       decks: [],
+      stairs: [],
     };
     const mesh = buildMassing(spec);
     const left = buildHouse({ ...SAMPLE_HOUSE, width: 20, depth: 20, overhang: 0, roof: 'flat', openings: [] });
@@ -139,7 +144,7 @@ describe('wings', () => {
   });
 
   it('moves a door with its wing', () => {
-    const door = { kind: 'door' as const, wall: 'front' as const, offset: 2, sill: 0, height: 7, units: [3] };
+    const door = { kind: 'door' as const, wall: 'front' as const, offset: 2, sill: 0, units: [3], height: 7 };
     const spec: MassingSpec = {
       wings: [
         wing({ name: 'left', x: 0, z: 0, width: 20, depth: 20, overhang: 0, roof: 'flat', openings: [door] }),
@@ -147,6 +152,7 @@ describe('wings', () => {
       ],
       chimneys: [],
       decks: [],
+      stairs: [],
     };
     const parsed = parseObj(toMassingObj(spec, 'house.mtl'));
     const doorVerts = parsed.faces
@@ -164,6 +170,7 @@ describe('chimney', () => {
       wings: [wing({ width: 30, depth: 100, height: 12, pitch: 6, ridge: 'z' })],
       chimneys: [{ name: '1', x: 14, z: 49, width: 2, depth: 2, rise: CHIMNEY_RISE_FT }],
       decks: [],
+      stairs: [],
     };
     const parsed = parseObj(toMassingObj(spec, 'house.mtl'));
     const verts = parsed.faces
@@ -184,15 +191,12 @@ describe('chimney', () => {
 describe('decks', () => {
   const deck: DeckSpec = {
     name: 'upper',
-    x: 0,
-    z: 0,
-    width: 16,
-    depth: 8,
+    outline: rectOutline(0, 0, 16, 8),
     floor: 11,
     posts: 'round',
     post: 1,
     spacing: 8,
-    rails: ['back', 'left', 'right'],
+    rails: [1, 2, 3],
   };
 
   function withDeck(over: Partial<DeckSpec> = {}): MassingSpec {
@@ -200,6 +204,7 @@ describe('decks', () => {
       wings: [wing({ overhang: 0, roof: 'flat' })],
       chimneys: [],
       decks: [{ ...deck, ...over }],
+      stairs: [],
     };
   }
 
@@ -247,6 +252,121 @@ describe('decks', () => {
 
   it('rejects a slab that would pass through the ground', () => {
     expect(() => buildMassing(withDeck({ floor: 0.5 }))).toThrow(/slab/);
+  });
+});
+
+describe('polygon decks', () => {
+  it('keeps every corner and spaces posts along the edges', () => {
+    const outline: [number, number][] = [
+      [0, 0],
+      [12, 0],
+      [16, 6],
+      [8, 10],
+      [0, 8],
+    ];
+    const spec: MassingSpec = {
+      wings: [wing({ overhang: 0, roof: 'flat' })],
+      chimneys: [],
+      decks: [
+        {
+          name: 'pad',
+          outline,
+          floor: 8,
+          posts: 'square',
+          post: 1,
+          spacing: 8,
+          rails: [0],
+        },
+      ],
+      stairs: [],
+    };
+    const parsed = parseObj(toMassingObj(spec, 'house.mtl'));
+    const mtl = toMassingMtl(spec);
+    expect(unresolvedMaterials(parsed, mtl)).toEqual([]);
+    expect(badIndices(parsed)).toBe(0);
+    const slab = parsed.faces.filter((face) => face.object === 'deck_pad');
+    const posts = parsed.faces.filter((face) => face.object === 'posts_pad');
+    expectClosedFaces(parsed, slab);
+    expectClosedFaces(parsed, posts);
+    const slabY = slab.flatMap((face) => face.verts.map((index) => parsed.vertices[index][1] / CM_PER_FOOT));
+    expect(Math.max(...slabY)).toBeCloseTo(8, 4);
+    expect(Math.min(...slabY)).toBeCloseTo(7, 4);
+
+    const foot = wallFootprint(spec);
+    const shiftX = (foot.minX + foot.maxX) / 2;
+    const shiftZ = (foot.minZ + foot.maxZ) / 2;
+    const postVerts = posts.flatMap((face) => face.verts.map((index) => parsed.vertices[index]));
+    for (const [x, z] of outline) {
+      const near = postVerts.some(
+        (vertex) => Math.hypot(vertex[0] / CM_PER_FOOT - (x - shiftX), vertex[2] / CM_PER_FOOT - (z - shiftZ)) < 0.8,
+      );
+      expect(near, `${x},${z}`).toBe(true);
+    }
+    // 12 ft, 7.2 ft, 8.9 ft, 8.2 ft, and 8 ft edges at 8 ft spacing: 5 corners and 3 extra posts.
+    expect(posts).toHaveLength(8 * 6);
+  });
+});
+
+describe('stairs', () => {
+  function flight(over: Partial<StairSpec> = {}): StairSpec {
+    return {
+      name: 'down',
+      x: 0,
+      z: 0,
+      dx: 1,
+      dz: 0,
+      width: 4,
+      from: 11,
+      to: 5.5,
+      rise: STEP_RISE_FT,
+      tread: STEP_TREAD_FT,
+      rails: false,
+      ...over,
+    };
+  }
+
+  function houseWith(stair: StairSpec): MassingSpec {
+    return {
+      wings: [wing({ overhang: 0, roof: 'flat' })],
+      chimneys: [],
+      decks: [],
+      stairs: [stair],
+    };
+  }
+
+  it('meets the upper level and the landing, one step per rise', () => {
+    const stair = flight();
+    const count = Math.ceil((stair.from - stair.to) / stair.rise);
+    const parsed = parseObj(toMassingObj(houseWith(stair), 'house.mtl'));
+    const faces = parsed.faces.filter((face) => face.object === 'stair_down');
+    expect(faces).toHaveLength(count * 6);
+    expectClosedFaces(parsed, faces);
+    const ys = faces.flatMap((face) => face.verts.map((index) => parsed.vertices[index][1] / CM_PER_FOOT));
+    const xs = faces.flatMap((face) => face.verts.map((index) => parsed.vertices[index][0] / CM_PER_FOOT));
+    expect(Math.max(...ys)).toBeCloseTo(stair.from, 4);
+    expect(Math.min(...ys)).toBeCloseTo(stair.to, 4);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(count * stair.tread, 4);
+    expect(parsed.objects).not.toContain('railing_down');
+  });
+
+  it('turns at a landing and finishes on the ground', () => {
+    const upper = flight({ name: 'upper', from: 11, to: 5.5, dx: 1, dz: 0 });
+    const lower = flight({ name: 'lower', from: 5.5, to: 0, dx: 0, dz: 1, rails: true });
+    const spec: MassingSpec = { ...houseWith(upper), stairs: [upper, lower] };
+    const parsed = parseObj(toMassingObj(spec, 'house.mtl'));
+    const count = Math.ceil((lower.from - lower.to) / lower.rise);
+    const faces = parsed.faces.filter((face) => face.object === 'stair_lower');
+    expect(faces).toHaveLength(count * 6);
+    const ys = faces.flatMap((face) => face.verts.map((index) => parsed.vertices[index][1] / CM_PER_FOOT));
+    const zs = faces.flatMap((face) => face.verts.map((index) => parsed.vertices[index][2] / CM_PER_FOOT));
+    expect(Math.max(...ys)).toBeCloseTo(5.5, 4);
+    expect(Math.min(...ys)).toBeCloseTo(0, 4);
+    expect(Math.max(...zs) - Math.min(...zs)).toBeCloseTo(count * lower.tread, 4);
+    const rails = parsed.faces.filter((face) => face.object === 'railing_lower');
+    expectClosedFaces(parsed, rails);
+    const railY = rails.flatMap((face) => face.verts.map((index) => parsed.vertices[index][1] / CM_PER_FOOT));
+    expect(Math.max(...railY)).toBeCloseTo(5.5 + RAILING_HEIGHT_FT, 4);
+    expect(Math.min(...railY)).toBeCloseTo(0, 4);
   });
 });
 
@@ -307,11 +427,20 @@ describe("Scott's 85 x 57 house", () => {
       'deck_upper',
       'posts_upper',
       'railing_upper',
+      'deck_landing',
+      'posts_landing',
+      'railing_landing',
       'deck_porch_lower',
       'railing_porch_lower',
       'deck_porch_upper',
       'posts_porch_upper',
       'railing_porch_upper',
+      'stair_deck_left',
+      'railing_deck_left',
+      'stair_to_pool',
+      'railing_to_pool',
+      'stair_porch',
+      'railing_porch',
     ]);
     for (const name of ['left', 'main', 'cross', 'bump']) {
       expectClosedFaces(
@@ -319,21 +448,49 @@ describe("Scott's 85 x 57 house", () => {
         parsed.faces.filter((face) => face.object === `wing_${name}` || face.object === `roof_${name}`),
       );
     }
-    for (const name of ['chimney_1', 'deck_upper', 'posts_upper', 'railing_upper', 'deck_porch_lower', 'railing_porch_lower', 'deck_porch_upper', 'posts_porch_upper', 'railing_porch_upper']) {
+    for (const name of parsed.objects.filter((object) => !object.startsWith('wing_') && !object.startsWith('roof_'))) {
       expectClosedFaces(
         parsed,
         parsed.faces.filter((face) => face.object === name),
       );
     }
 
+    const main = spec.wings.find((part) => part.name === 'main');
+    const cross = spec.wings.find((part) => part.name === 'cross');
+    expect(main && cross).toBeTruthy();
+    if (main && cross) {
+      expect(cross.z + cross.depth - (main.z + main.depth)).toBeCloseTo(8, 5);
+    }
+    for (const part of spec.wings) {
+      expect(part.openings.every((opening) => opening.wall === 'back')).toBe(true);
+    }
+    expect(buildMassing(spec).skipped).toEqual([]);
+
+    const chimney = spec.chimneys[0];
+    let peak = 0;
+    for (const part of spec.wings) {
+      const height = maxRoofHeight(
+        {
+          width: part.width,
+          depth: part.depth,
+          height: part.height,
+          roof: part.roof,
+          pitch: part.pitch,
+          ridge: part.ridge,
+          overhang: part.overhang,
+          openings: [],
+        },
+        chimney.x - (part.x + part.width / 2),
+        chimney.x + chimney.width - (part.x + part.width / 2),
+        chimney.z - (part.z + part.depth / 2),
+        chimney.z + chimney.depth - (part.z + part.depth / 2),
+      );
+      if (height !== null) peak = Math.max(peak, height);
+    }
     const chimneyY = parsed.faces
       .filter((face) => face.object === 'chimney_1')
       .flatMap((face) => face.verts.map((index) => parsed.vertices[index][1] / CM_PER_FOOT));
-    const halfShort = 45 / 2;
-    const halfLong = 60 / 2;
-    const inset = Math.min(halfShort - 0, halfLong - 8);
-    const roof = 26 + inset * (8 / 12);
-    expect(Math.max(...chimneyY)).toBeCloseTo(roof + 3, 4);
+    expect(Math.max(...chimneyY)).toBeCloseTo(peak + chimney.rise, 4);
     expect(Math.min(...chimneyY)).toBeCloseTo(0, 4);
   });
 
