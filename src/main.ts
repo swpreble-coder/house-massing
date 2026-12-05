@@ -72,10 +72,11 @@ const traced: BoxDimensions = {};
 let tracedRidge: number | undefined;
 let seq = 0;
 
-interface OpeningRow extends OpeningSpec {
+interface OpeningRow extends Omit<OpeningSpec, 'units'> {
   id: string;
   traceId?: string;
   pinned: boolean;
+  units: number[];
 }
 
 interface WingModel {
@@ -132,7 +133,12 @@ const wings: WingModel[] = [
     pitch: SAMPLE_HOUSE.pitch,
     ridge: SAMPLE_HOUSE.ridge,
     overhang: SAMPLE_HOUSE.overhang,
-    openings: SAMPLE_HOUSE.openings.map((opening) => ({ ...opening, id: nextId(), pinned: false })),
+    openings: SAMPLE_HOUSE.openings.map((opening) => ({
+      ...opening,
+      units: [...opening.units],
+      id: nextId(),
+      pinned: false,
+    })),
   },
 ];
 const chimneys: ChimneyModel[] = [];
@@ -184,9 +190,9 @@ function asHouse(wing: WingModel): HouseSpec {
       kind: row.kind,
       wall: row.wall,
       offset: row.offset,
-      sill: row.kind === 'door' ? 0 : row.sill,
-      width: row.width,
+      sill: row.sill,
       height: row.height,
+      units: row.units,
     })),
   };
 }
@@ -514,8 +520,39 @@ function renderOpenings() {
 
     const grid = document.createElement('div');
     grid.className = 'opening-grid';
+    const countWrap = document.createElement('label');
+    countWrap.textContent = 'Units';
+    const count = document.createElement('input');
+    count.type = 'number';
+    count.min = '1';
+    count.step = '1';
+    count.value = String(row.units.length);
+    count.setAttribute('aria-label', `${legend(row)} units`);
+    countWrap.append(count);
+    grid.append(countWrap);
+
+    row.units.forEach((unit, index) => {
+      const wrap = document.createElement('label');
+      const label = row.units.length === 1 ? 'Width' : `Unit ${index + 1}`;
+      wrap.textContent = label;
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.step = 'any';
+      input.min = '0';
+      input.value = formatFeet(unit);
+      input.setAttribute('aria-label', `${legend(row)} ${label.toLowerCase()}`);
+      wrap.append(input);
+      grid.append(wrap);
+      input.addEventListener('input', () => {
+        pin();
+        const value = Number(input.value);
+        if (!Number.isFinite(value)) return;
+        row.units[index] = value;
+        refresh();
+      });
+    });
+
     const fields: [keyof OpeningSpec, string][] = [
-      ['width', 'Width'],
       ['height', 'Height'],
       ['offset', 'From left'],
       ['sill', 'Sill'],
@@ -530,7 +567,6 @@ function renderOpenings() {
       input.min = '0';
       input.value = formatFeet(row[key] as number);
       input.setAttribute('aria-label', `${legend(row)} ${label.toLowerCase()}`);
-      if (key === 'sill' && row.kind === 'door') input.disabled = true;
       wrap.append(input);
       grid.append(wrap);
       inputsByName.set(key, input);
@@ -545,10 +581,19 @@ function renderOpenings() {
     const pin = () => {
       row.pinned = true;
     };
+    count.addEventListener('input', () => {
+      const next = Math.round(Number(count.value));
+      if (!Number.isFinite(next) || next < 1) return;
+      pin();
+      const last = row.units[row.units.length - 1] ?? 3;
+      while (row.units.length < next) row.units.push(last);
+      row.units.splice(next);
+      renderOpenings();
+      refresh();
+    });
     kind.addEventListener('change', () => {
       pin();
       row.kind = kind.value === 'door' ? 'door' : 'window';
-      if (row.kind === 'door') row.sill = 0;
       renderOpenings();
       refresh();
     });
@@ -563,7 +608,7 @@ function renderOpenings() {
         pin();
         const value = Number(input.value);
         if (!Number.isFinite(value)) return;
-        if (key === 'width' || key === 'height' || key === 'offset' || key === 'sill') {
+        if (key === 'height' || key === 'offset' || key === 'sill') {
           row[key] = value;
         }
         refresh();
@@ -583,11 +628,24 @@ function renderOpenings() {
   });
 }
 
+function groupFromTrace(opening: TracedOpening): Omit<OpeningRow, 'id' | 'pinned'> {
+  return {
+    traceId: opening.traceId,
+    kind: opening.kind,
+    wall: opening.wall,
+    offset: opening.offset,
+    sill: opening.sill,
+    height: opening.height,
+    units: [opening.width],
+  };
+}
+
 function sameOpening(row: OpeningRow, opening: TracedOpening): boolean {
   return (
     row.kind === opening.kind &&
     row.wall === opening.wall &&
-    row.width === opening.width &&
+    row.units.length === 1 &&
+    row.units[0] === opening.width &&
     row.height === opening.height &&
     row.offset === opening.offset &&
     row.sill === opening.sill
@@ -635,12 +693,12 @@ function applyTrace(update: TraceUpdate) {
   for (const opening of update.openings) {
     const existing = rows.find((row) => row.traceId === opening.traceId);
     if (!existing) {
-      rows.push({ ...opening, id: nextId(), pinned: false });
+      rows.push({ ...groupFromTrace(opening), id: nextId(), pinned: false });
       structure = true;
       continue;
     }
     if (existing.pinned || sameOpening(existing, opening)) continue;
-    Object.assign(existing, opening);
+    Object.assign(existing, groupFromTrace(opening));
     structure = true;
   }
   if (structure) renderOpenings();
@@ -678,8 +736,8 @@ required<HTMLButtonElement>('add-window').addEventListener('click', () => {
     wall: 'front',
     offset: 0,
     sill: 3,
-    width: 4,
     height: 4,
+    units: [4],
   });
   renderOpenings();
   refresh();
@@ -693,8 +751,8 @@ required<HTMLButtonElement>('add-door').addEventListener('click', () => {
     wall: 'front',
     offset: 0,
     sill: 0,
-    width: 3,
     height: 7,
+    units: [3],
   });
   renderOpenings();
   refresh();

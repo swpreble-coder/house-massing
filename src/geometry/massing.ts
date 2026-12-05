@@ -674,13 +674,17 @@ function parseOpening(value: unknown, wingIndex: number, index: number): Opening
   if (!WALLS.includes(wall as WallId)) {
     throw new Error(`wings[${wingIndex}].openings[${index}].wall is not a wall`);
   }
+  const unitsRaw = raw.units;
+  if (!Array.isArray(unitsRaw) || unitsRaw.length === 0) {
+    throw new Error(`wings[${wingIndex}].openings[${index}].units must list a width for each unit`);
+  }
   return {
     kind,
     wall: wall as WallId,
     offset: finite(raw.offset, `opening ${index} offset`),
     sill: finite(raw.sill, `opening ${index} sill`),
-    width: finite(raw.width, `opening ${index} width`),
     height: finite(raw.height, `opening ${index} height`),
+    units: unitsRaw.map((item, unitIndex) => finite(item, `opening ${index} unit ${unitIndex}`)),
   };
 }
 
