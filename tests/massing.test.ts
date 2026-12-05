@@ -139,7 +139,7 @@ describe('wings', () => {
   });
 
   it('moves a door with its wing', () => {
-    const door = { kind: 'door' as const, wall: 'front' as const, offset: 2, sill: 0, width: 3, height: 7 };
+    const door = { kind: 'door' as const, wall: 'front' as const, offset: 2, sill: 0, height: 7, units: [3] };
     const spec: MassingSpec = {
       wings: [
         wing({ name: 'left', x: 0, z: 0, width: 20, depth: 20, overhang: 0, roof: 'flat', openings: [door] }),
