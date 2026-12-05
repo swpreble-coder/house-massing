@@ -1024,7 +1024,7 @@ function renderOutline() {
       const remove = document.createElement('button');
       remove.type = 'button';
       remove.className = 'opening-remove';
-      remove.textContent = 'Remove';
+      remove.textContent = 'Delete corner';
       remove.addEventListener('click', () => {
         deck.rect = false;
         deck.outline.splice(index, 1);
