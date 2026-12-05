@@ -394,6 +394,43 @@ describe('roof surface height', () => {
   });
 });
 
+describe('roof without walls', () => {
+  const shed: HouseSpec = {
+    width: 30,
+    depth: 12,
+    height: 7,
+    roof: 'shed',
+    pitch: 3,
+    ridge: 'x',
+    overhang: 1,
+    openings: [],
+    walls: false,
+  };
+
+  it('closes a shed shell whose high edge follows the wall line plus the overhang', () => {
+    const { parsed, mtl } = exportHouse(shed);
+    expectClosed(parsed, mtl);
+    expect(parsed.materials).toEqual([ROOF_MATERIAL]);
+    expect(signedVolume(parsed)).toBeGreaterThan(0);
+    const { min, max } = bounds(parsed.vertices);
+    expect(max[1]).toBeCloseTo(cm(10.25), 3);
+    expect(min[1]).toBeCloseTo(cm(7 - 1 * (3 / 12) - 1 / 3), 3);
+    expect(min[1]).toBeGreaterThan(0);
+  });
+
+  it('refuses a gable, a hip, a missing overhang, or an opening', () => {
+    expect(() => buildHouse({ ...shed, roof: 'gable', ridge: 'z' })).toThrow(/shed or a flat lid/);
+    expect(() => buildHouse({ ...shed, roof: 'hip' })).toThrow(/shed or a flat lid/);
+    expect(() => buildHouse({ ...shed, overhang: 0 })).toThrow(/overhang/);
+    expect(() =>
+      buildHouse({
+        ...shed,
+        openings: [{ kind: 'window', wall: 'front', offset: 1, sill: 3, height: 2, units: [2] }],
+      }),
+    ).toThrow(/openings/);
+  });
+});
+
 describe('sample file', () => {
   it('matches the exporter', () => {
     const mesh = buildHouse(SAMPLE_HOUSE);

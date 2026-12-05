@@ -51,6 +51,7 @@ export interface WingSpec {
   ridge: RidgeAxis;
   overhang: number;
   openings: readonly OpeningSpec[];
+  walls?: boolean;
 }
 
 export interface ChimneySpec {
@@ -345,6 +346,7 @@ function houseOf(wing: WingSpec): HouseSpec {
     ridge: wing.ridge,
     overhang: wing.overhang,
     openings: wing.openings,
+    ...(wing.walls === false ? { walls: false } : {}),
   };
 }
 
@@ -976,6 +978,9 @@ function parseWing(value: unknown, index: number): WingSpec {
   const ridge = raw.ridge;
   if (!ROOFS.includes(roof as RoofType)) throw new Error(`wings[${index}].roof is not a roof type`);
   if (!RIDGES.includes(ridge as RidgeAxis)) throw new Error(`wings[${index}].ridge is not x or z`);
+  if ('walls' in raw && typeof raw.walls !== 'boolean') {
+    throw new Error(`wings[${index}].walls must be true or false`);
+  }
   return {
     name: parseName(raw.name, `wings[${index}]`),
     x: finite(raw.x, `wings[${index}].x`),
@@ -990,6 +995,7 @@ function parseWing(value: unknown, index: number): WingSpec {
     openings: arrayOf(raw.openings, `wings[${index}].openings`).map((item, openingIndex) =>
       parseOpening(item, index, openingIndex),
     ),
+    ...(raw.walls === false ? { walls: false } : {}),
   };
 }
 
