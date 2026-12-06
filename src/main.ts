@@ -6,6 +6,8 @@ import {
   toMtl,
   toObj,
 } from './geometry/box';
+import { formatFeet, type BoxDimensions } from './measure/scale';
+import { mountPhotos } from './photos';
 import { mountPreview } from './preview';
 
 function required<T extends HTMLElement>(id: string): T {
@@ -21,9 +23,6 @@ const exportNote = required<HTMLParagraphElement>('export-note');
 const formError = required<HTMLParagraphElement>('form-error');
 const exportButton = required<HTMLButtonElement>('export');
 const viewCaption = required<HTMLParagraphElement>('view-caption');
-const photoInput = required<HTMLInputElement>('photos');
-const photoList = required<HTMLDivElement>('photo-list');
-const photoEmpty = required<HTMLParagraphElement>('photo-empty');
 const form = required<HTMLFormElement>('dims');
 
 widthInput.value = String(DEFAULT_BOX.width);
@@ -31,6 +30,8 @@ depthInput.value = String(DEFAULT_BOX.depth);
 heightInput.value = String(DEFAULT_BOX.height);
 
 const preview = mountPreview(required<HTMLDivElement>('viewport'));
+const inputs = { width: widthInput, depth: depthInput, height: heightInput };
+const traced: BoxDimensions = {};
 
 function readPositive(input: HTMLInputElement): number | null {
   const value = Number(input.value);
@@ -64,6 +65,19 @@ function download(filename: string, contents: string) {
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
+function applyTraced(next: BoxDimensions) {
+  let changed = false;
+  for (const key of ['width', 'depth', 'height'] as const) {
+    if (next[key] === traced[key]) continue;
+    traced[key] = next[key];
+    if (next[key] !== undefined) {
+      inputs[key].value = formatFeet(next[key]);
+      changed = true;
+    }
+  }
+  if (changed) refresh();
+}
+
 form.addEventListener('submit', (event) => event.preventDefault());
 for (const input of [widthInput, depthInput, heightInput]) {
   input.addEventListener('input', refresh);
@@ -79,32 +93,5 @@ exportButton.addEventListener('click', () => {
   setTimeout(() => download('house.mtl', toMtl()), 200);
 });
 
-photoInput.addEventListener('change', () => {
-  const files = photoInput.files;
-  if (!files) return;
-  for (const file of files) {
-    const url = URL.createObjectURL(file);
-    const figure = document.createElement('figure');
-    const img = document.createElement('img');
-    img.src = url;
-    img.alt = file.name;
-    const caption = document.createElement('figcaption');
-    const name = document.createElement('span');
-    name.textContent = file.name;
-    const remove = document.createElement('button');
-    remove.type = 'button';
-    remove.textContent = 'Remove';
-    remove.addEventListener('click', () => {
-      URL.revokeObjectURL(url);
-      figure.remove();
-      photoEmpty.hidden = photoList.querySelector('figure') !== null;
-    });
-    caption.append(name, remove);
-    figure.append(img, caption);
-    photoList.append(figure);
-  }
-  photoInput.value = '';
-  photoEmpty.hidden = true;
-});
-
+mountPhotos(applyTraced);
 refresh();

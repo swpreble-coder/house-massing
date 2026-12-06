@@ -10,9 +10,17 @@ The OBJ is centimeters. 1 OBJ unit = 1 cm. Multiply feet by 30.48 (`CM_PER_FOOT`
 
 Up axis is Y.
 
+## House
+
+Confirmed 2026-12-02. This replaces the earlier rule that a build was only a box, with no roof for now.
+
+Every build includes the rooflines, windows, doors, and everything associated with the house itself.
+
+The file this version writes is still the massing box below. Rooflines, windows, and doors are not generated yet. A photo trace can already be assigned to an eave, a ridge, a window, or a door. Those lengths stay on the trace for the next build.
+
 ## Box
 
-Dimensions build a single solid rectangular box (width x depth x height, feet). No roof for now.
+Width, depth, and wall height build a single solid rectangular box (width x depth x height, feet).
 
 - Width runs along X, from -width/2 to width/2, then scaled to centimeters.
 - Depth runs along Z, from -depth/2 to depth/2, then scaled to centimeters.
@@ -25,7 +33,13 @@ A 30 ft wide × 12 ft high × 100 ft deep box is 914.4 × 365.76 × 3048 cm in X
 
 ## Roof overhang
 
-Once roofs are added later: default overhang = 1 ft, still editable. It does not apply to the box.
+Standard overhang = 1 ft (`STANDARD_OVERHANG_FT` in `src/geometry/box.ts`), still editable. Active as of 2026-12-02. Use it when the rooflines are built. It does not change the box this version writes.
+
+## Photo scale
+
+Photo scale: each photo is scaled by one known reference length drawn on it; traced lengths are measured in that photo's feet-per-pixel. Assumes a head-on photo.
+
+A traced line has one length. A traced rectangle has a horizontal span and a vertical span, which is what a window or a door opening needs. Width, depth, wall height, eave, and ridge read a single length (the line, or the longer side of a rectangle).
 
 ## Structure Studios import notes
 

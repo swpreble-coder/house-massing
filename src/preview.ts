@@ -30,7 +30,7 @@ export interface PreviewController {
 }
 
 export function mountPreview(container: HTMLElement): PreviewController {
-  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setClearColor(0xe6eaec);
   container.appendChild(renderer.domElement);

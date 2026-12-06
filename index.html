@@ -10,7 +10,7 @@
   <body>
     <header>
       <h1>House massing</h1>
-      <p>Type the house in feet. The OBJ is a solid box in centimeters, Y-up, for Structure Studios.</p>
+      <p>Scale a photo or type the size in feet. This download is the house box in centimeters, Y-up, for Structure Studios.</p>
     </header>
     <main>
       <form id="dims" class="panel" autocomplete="off">
@@ -34,13 +34,34 @@
 
       <section class="panel photos" aria-label="Reference photos">
         <h2>Reference photos</h2>
-        <p class="photo-note">For looking at while you type. They stay in this browser and are never uploaded.</p>
+        <p id="photo-hint" class="photo-note">Head-on photos are the most accurate. Draw one line of known length to scale the photo, then trace straight lines on it. Perspective is not corrected. Photos stay in this browser and are never uploaded.</p>
         <label class="file-button">
           Add photos
           <input id="photos" type="file" accept="image/*" multiple />
         </label>
         <div id="photo-list">
           <p id="photo-empty" class="empty">No photos yet.</p>
+        </div>
+        <div id="tracer" hidden>
+          <p id="trace-title" class="trace-title"></p>
+          <div class="tracer-toolbar">
+            <button id="mode-scale" class="mode-button" type="button" aria-pressed="true">Scale</button>
+            <button id="mode-measure" class="mode-button" type="button" aria-pressed="false">Measure</button>
+            <label>
+              Known length
+              <input id="scale-length" type="text" inputmode="decimal" spellcheck="false" placeholder="16 or 6'8&quot;" autocomplete="off" />
+            </label>
+            <button id="apply-scale" type="button">Set scale</button>
+          </div>
+          <p id="scale-readout" class="note"></p>
+          <p id="scale-error" class="note error" hidden></p>
+          <p id="trace-hint" class="note"></p>
+          <div id="trace-stage">
+            <img id="trace-image" alt="" draggable="false" />
+            <svg id="trace-overlay"></svg>
+          </div>
+          <ul id="measure-list"></ul>
+          <p class="note">Width, depth, and wall height update the box. Eave, ridge, window, and door stay on the photo for the next build.</p>
         </div>
       </section>
 

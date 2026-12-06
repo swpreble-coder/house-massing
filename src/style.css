@@ -34,7 +34,7 @@ header p,
 
 main {
   display: grid;
-  grid-template-columns: 280px 240px minmax(0, 1fr);
+  grid-template-columns: 280px minmax(680px, 1.35fr) minmax(300px, 0.8fr);
   gap: 16px;
   padding: 12px 24px 24px;
   align-items: stretch;
@@ -116,46 +116,167 @@ button:disabled {
 #photo-list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   margin-top: 12px;
 }
 
-figure {
-  margin: 0;
-}
-
-figure img {
-  width: 100%;
-  max-height: 140px;
-  object-fit: contain;
-  background: #fff;
-  border: 1px solid #ddd6cb;
-  border-radius: 6px;
-}
-
-figcaption {
+.photo-row {
   display: flex;
-  justify-content: space-between;
   gap: 8px;
   align-items: center;
-  margin-top: 4px;
-  font-size: 0.78rem;
-  color: #5e5a54;
 }
 
-figcaption span {
+.photo-open {
+  flex: 1;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+  padding: 4px 8px;
+  background: #fff;
+  color: inherit;
+  border: 1px solid #cfc6b8;
+  text-align: left;
+  font-weight: 600;
+}
+
+.photo-open.is-selected {
+  border-color: #2f5d50;
+  box-shadow: inset 0 0 0 1px #2f5d50;
+}
+
+.photo-open img {
+  width: 56px;
+  height: 40px;
+  object-fit: cover;
+  border-radius: 4px;
+  background: #fff;
+}
+
+.photo-open span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-figcaption button {
-  padding: 2px 8px;
+.photo-remove {
+  padding: 4px 8px;
   background: transparent;
   color: #5e5a54;
   border: 1px solid #cfc6b8;
   font-size: 0.75rem;
   font-weight: 600;
+}
+
+.trace-title {
+  margin: 14px 0 0;
+  font-weight: 650;
+}
+
+.tracer-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: end;
+  margin-top: 8px;
+}
+
+.tracer-toolbar label {
+  font-size: 0.78rem;
+}
+
+.tracer-toolbar input {
+  width: 148px;
+}
+
+.mode-button {
+  background: #fff;
+  color: #1c1b19;
+  border: 1px solid #cfc6b8;
+  padding: 8px 12px;
+}
+
+.mode-button[aria-pressed="true"] {
+  background: #2f5d50;
+  color: #f7f6f3;
+  border-color: #2f5d50;
+}
+
+.error {
+  color: #8a3d2f;
+}
+
+#trace-stage {
+  position: relative;
+  height: 480px;
+  margin-top: 8px;
+  background: #ddd6cb;
+  border-radius: 8px;
+  overflow: hidden;
+  touch-action: none;
+}
+
+#trace-image,
+#trace-overlay {
+  position: absolute;
+  display: block;
+}
+
+#trace-image {
+  pointer-events: none;
+  user-select: none;
+}
+
+#trace-overlay {
+  touch-action: none;
+  cursor: crosshair;
+}
+
+#trace-overlay text {
+  font-family: Ubuntu, "Segoe UI", sans-serif;
+  fill: #1c1b19;
+  stroke: #f7f6f3;
+  paint-order: stroke;
+}
+
+#measure-list {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+#measure-list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.measure-feet {
+  min-width: 88px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+}
+
+#measure-list select {
+  width: 148px;
+}
+
+#measure-list button {
+  padding: 4px 8px;
+  background: transparent;
+  color: #5e5a54;
+  border: 1px solid #cfc6b8;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.later-note {
+  color: #8a847b;
+  font-size: 0.75rem;
 }
 
 .empty {
@@ -193,7 +314,7 @@ figcaption button {
   display: block;
 }
 
-@media (max-width: 960px) {
+@media (max-width: 1100px) {
   main {
     grid-template-columns: 1fr;
   }
