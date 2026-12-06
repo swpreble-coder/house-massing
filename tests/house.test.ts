@@ -11,7 +11,10 @@ import {
   buildHouse,
   eaveEdgeHeight,
   houseExtents,
+  maxRoofHeight,
+  openingWidth,
   ridgeHeightOf,
+  roofHeightAt,
   toHouseMtl,
   toHouseObj,
   type HouseSpec,
@@ -226,7 +229,7 @@ describe('openings', () => {
   it('skips an opening that leaves the wall', () => {
     const built = buildHouse({
       ...canonical,
-      openings: [{ kind: 'window', wall: 'front', offset: 28, sill: 3, width: 4, height: 4 }],
+      openings: [{ kind: 'window', wall: 'front', offset: 28, sill: 3, height: 4, units: [4] }],
     });
     expect(built.skipped).toHaveLength(1);
     expect(built.faces.some((face) => face.material === WINDOW_MATERIAL)).toBe(false);
@@ -235,7 +238,8 @@ describe('openings', () => {
 
 function expectPanel(parsed: ParsedObj, shells: ParsedFace[][], opening: OpeningSpec, spec: HouseSpec) {
   const material = opening.kind === 'door' ? DOOR_MATERIAL : WINDOW_MATERIAL;
-  const sill = opening.kind === 'door' ? 0 : opening.sill;
+  const sill = opening.sill;
+  const width = openingWidth(opening);
   const shell = shells.find((faces) => {
     if (faces[0].material !== material) return false;
     const ys = faces.flatMap((face) => face.verts.map((index) => parsed.vertices[index][1]));
@@ -269,17 +273,17 @@ function expectPanel(parsed: ParsedObj, shells: ParsedFace[][], opening: Opening
   const wallX = spec.width / 2;
   const wallZ = spec.depth / 2;
   if (opening.wall === 'front' || opening.wall === 'back') {
-    const along0 = opening.wall === 'front' ? -spec.width / 2 + opening.offset : spec.width / 2 - opening.offset - opening.width;
+    const along0 = opening.wall === 'front' ? -spec.width / 2 + opening.offset : spec.width / 2 - opening.offset - width;
     expect(minX / CM_PER_FOOT).toBeCloseTo(along0, 4);
-    expect(maxX / CM_PER_FOOT).toBeCloseTo(along0 + opening.width, 4);
+    expect(maxX / CM_PER_FOOT).toBeCloseTo(along0 + width, 4);
     const plane = opening.wall === 'front' ? -wallZ : wallZ;
     const outward = opening.wall === 'front' ? -1 : 1;
     expect(minZ / CM_PER_FOOT).toBeCloseTo(plane + Math.min(outward * PANEL_PROTRUDE_FT, -outward * PANEL_EMBED_FT), 4);
     expect(maxZ / CM_PER_FOOT).toBeCloseTo(plane + Math.max(outward * PANEL_PROTRUDE_FT, -outward * PANEL_EMBED_FT), 4);
   } else {
-    const along0 = opening.wall === 'right' ? -spec.depth / 2 + opening.offset : spec.depth / 2 - opening.offset - opening.width;
+    const along0 = opening.wall === 'right' ? -spec.depth / 2 + opening.offset : spec.depth / 2 - opening.offset - width;
     expect(minZ / CM_PER_FOOT).toBeCloseTo(along0, 4);
-    expect(maxZ / CM_PER_FOOT).toBeCloseTo(along0 + opening.width, 4);
+    expect(maxZ / CM_PER_FOOT).toBeCloseTo(along0 + width, 4);
     const plane = opening.wall === 'right' ? wallX : -wallX;
     const outward = opening.wall === 'right' ? 1 : -1;
     expect(minX / CM_PER_FOOT).toBeCloseTo(plane + Math.min(outward * PANEL_PROTRUDE_FT, -outward * PANEL_EMBED_FT), 4);
@@ -302,6 +306,44 @@ function expectPanel(parsed: ParsedObj, shells: ParsedFace[][], opening: Opening
     expect(outward).toBeGreaterThan(0);
   }
 }
+
+describe('window groups', () => {
+  const grouped: HouseSpec = {
+    ...canonical,
+    openings: [{ kind: 'window', wall: 'front', offset: 1, sill: 3, height: 4, units: [2, 3, 4] }],
+  };
+
+  it('places units side by side with one sill and one head', () => {
+    const { parsed, mtl } = exportHouse(grouped);
+    expectClosed(parsed, mtl);
+    const faces = parsed.faces.filter((face) => face.material === WINDOW_MATERIAL);
+    expect(faces).toHaveLength(18);
+    const indexes = [...new Set(faces.flatMap((face) => face.verts))];
+    const xs = [...new Set(indexes.map((index) => Math.round((parsed.vertices[index][0] / CM_PER_FOOT) * 1e6) / 1e6))].sort(
+      (a, b) => a - b,
+    );
+    const ys = indexes.map((index) => parsed.vertices[index][1] / CM_PER_FOOT);
+    expect(xs).toEqual([-14, -12, -9, -5]);
+    expect(Math.min(...ys)).toBeCloseTo(3, 4);
+    expect(Math.max(...ys)).toBeCloseTo(7, 4);
+    expect(xs[xs.length - 1] - xs[0]).toBeCloseTo(openingWidth(grouped.openings[0]), 4);
+  });
+
+  it('keeps a gable vent above the eave when it sits inside the triangle', () => {
+    const kept = buildHouse({
+      ...canonical,
+      openings: [{ kind: 'window', wall: 'front', offset: 14, sill: 14, height: 2, units: [2] }],
+    });
+    expect(kept.skipped).toEqual([]);
+    expect(kept.faces.some((face) => face.material === WINDOW_MATERIAL)).toBe(true);
+
+    const skipped = buildHouse({
+      ...canonical,
+      openings: [{ kind: 'window', wall: 'front', offset: 1, sill: 14, height: 2, units: [2] }],
+    });
+    expect(skipped.skipped).toHaveLength(1);
+  });
+});
 
 describe('other roofs', () => {
   it('builds a hip, a shed, a flat lid, and a gable along the width', () => {
@@ -328,6 +370,27 @@ describe('other roofs', () => {
 
   it('rejects an overhang that drops through the ground', () => {
     expect(() => buildHouse({ ...canonical, pitch: 48, overhang: 4 })).toThrow(/ground/);
+  });
+});
+
+describe('roof surface height', () => {
+  it('follows the gable plane, including the overhang', () => {
+    expect(roofHeightAt(canonical, 0, 0)).toBeCloseTo(19.5, 6);
+    expect(roofHeightAt(canonical, 15, 40)).toBeCloseTo(12, 6);
+    expect(roofHeightAt(canonical, 16, 0)).toBeCloseTo(11.5, 6);
+    expect(roofHeightAt(canonical, 16.1, 0)).toBeNull();
+    expect(maxRoofHeight(canonical, -1, 1, -2, 2)).toBeCloseTo(19.5, 6);
+  });
+
+  it('raises the shed at the high eave and peaks a hip at the ridge', () => {
+    const shed: HouseSpec = { ...canonical, roof: 'shed' };
+    expect(roofHeightAt(shed, -15, 0)).toBeCloseTo(27, 6);
+    expect(roofHeightAt(shed, -16, 0)).toBeCloseTo(27.5, 6);
+    expect(roofHeightAt(shed, 15, 0)).toBeCloseTo(12, 6);
+
+    const hip: HouseSpec = { ...canonical, width: 40, depth: 40, roof: 'hip' };
+    expect(roofHeightAt(hip, 0, 0)).toBeCloseTo(22, 6);
+    expect(maxRoofHeight(hip, -2, 2, 18, 21)).toBeCloseTo(12 + (20 - 18) * 0.5, 6);
   });
 });
 

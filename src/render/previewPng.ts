@@ -10,6 +10,10 @@ const MATERIAL_COLOR: Record<string, readonly [number, number, number]> = {
   roof: [102, 92, 84],
   window: [115, 168, 196],
   door: [122, 68, 46],
+  chimney: [158, 82, 62],
+  deck: [184, 132, 82],
+  post: [122, 86, 56],
+  railing: [140, 148, 143],
 };
 
 export interface PreviewImage {
@@ -188,16 +192,16 @@ export function renderPreview(
   parsed: ParsedObj,
   width = 1400,
   height = 900,
-  view: 'front' | 'back' = 'back',
+  view: 'front' | 'back' | 'top' = 'back',
 ): PreviewImage {
   if (parsed.vertices.length === 0 || parsed.faces.length === 0) {
     throw new Error('parsed OBJ has no faces to draw');
   }
 
   const center = centroid(parsed.vertices);
-  const back = normalize(view === 'front' ? [0.72, 0.48, -1] : [0.72, 0.48, 1]);
-  const right = normalize(cross([0, 1, 0], back));
-  const up = cross(back, right);
+  const back = view === 'top' ? ([0, 1, 0] as Vec3) : normalize(view === 'front' ? [0.72, 0.48, -1] : [0.72, 0.48, 1]);
+  const right = view === 'top' ? ([-1, 0, 0] as Vec3) : normalize(cross([0, 1, 0], back));
+  const up = view === 'top' ? ([0, 0, 1] as Vec3) : cross(back, right);
 
   const projected = parsed.vertices.map((p) => {
     const d = sub(p, center);

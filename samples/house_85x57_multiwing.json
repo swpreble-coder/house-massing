@@ -1,0 +1,155 @@
+{
+  "wings": [
+    {
+      "name": "left",
+      "x": 0,
+      "z": 0,
+      "width": 22,
+      "depth": 57,
+      "height": 22,
+      "roof": "gable",
+      "pitch": 12,
+      "ridge": "z",
+      "overhang": 1,
+      "openings": [
+        { "kind": "window", "wall": "back", "offset": 10, "sill": 28, "height": 2, "units": [2] },
+        { "kind": "window", "wall": "back", "offset": 12, "sill": 12, "height": 4, "units": [3, 3] },
+        { "kind": "door", "wall": "back", "offset": 15, "sill": 0, "height": 7, "units": [3] },
+        { "kind": "window", "wall": "back", "offset": 9, "sill": 1, "height": 5, "units": [2.5, 2.5] }
+      ]
+    },
+    {
+      "name": "main",
+      "x": 20,
+      "z": 9,
+      "width": 60,
+      "depth": 40,
+      "height": 26,
+      "roof": "hip",
+      "pitch": 8,
+      "ridge": "x",
+      "overhang": 1,
+      "openings": [
+        { "kind": "window", "wall": "back", "offset": 3, "sill": 20, "height": 5, "units": [2.5, 2.5] },
+        { "kind": "window", "wall": "back", "offset": 24, "sill": 20, "height": 5, "units": [3, 3, 3, 3] },
+        { "kind": "window", "wall": "back", "offset": 38, "sill": 21, "height": 4, "units": [2.5] },
+        { "kind": "door", "wall": "back", "offset": 2, "sill": 11, "height": 8, "units": [3, 3] },
+        { "kind": "window", "wall": "back", "offset": 9, "sill": 12, "height": 6, "units": [2.5] },
+        { "kind": "window", "wall": "back", "offset": 24, "sill": 11, "height": 8, "units": [3, 3, 3, 3] },
+        { "kind": "window", "wall": "back", "offset": 25.5, "sill": 0, "height": 7, "units": [3, 3, 3] }
+      ]
+    },
+    {
+      "name": "cross",
+      "x": 61,
+      "z": 33,
+      "width": 19,
+      "depth": 24,
+      "height": 24,
+      "roof": "gable",
+      "pitch": 12,
+      "ridge": "z",
+      "overhang": 1,
+      "openings": [
+        { "kind": "window", "wall": "back", "offset": 8.5, "sill": 29, "height": 2, "units": [2] },
+        { "kind": "window", "wall": "back", "offset": 3.25, "sill": 12, "height": 6, "units": [2.5, 2.5, 2.5, 2.5, 2.5] },
+        { "kind": "window", "wall": "back", "offset": 3.25, "sill": 1, "height": 6, "units": [2.5, 2.5, 2.5, 2.5, 2.5] }
+      ]
+    },
+    {
+      "name": "bump",
+      "x": 80,
+      "z": 27,
+      "width": 5,
+      "depth": 30,
+      "height": 20,
+      "roof": "hip",
+      "pitch": 4,
+      "ridge": "z",
+      "overhang": 1,
+      "openings": []
+    }
+  ],
+  "chimneys": [
+    { "name": "1", "x": 58, "z": 29, "width": 3, "depth": 5, "rise": 3 }
+  ],
+  "decks": [
+    {
+      "name": "upper",
+      "outline": [[30, 49], [65, 49], [65, 57], [55, 57], [55, 62], [53, 64], [47, 64], [45, 62], [45, 57], [30, 57]],
+      "floor": 11,
+      "posts": "round",
+      "post": 1,
+      "spacing": 8,
+      "rails": [1, 2, 4, 5, 6, 7, 8, 9]
+    },
+    {
+      "name": "landing",
+      "outline": [[64.16666666666667, 57], [69.16666666666667, 57], [69.16666666666667, 62], [64.16666666666667, 62]],
+      "floor": 5.5,
+      "posts": "square",
+      "post": 0.75,
+      "spacing": 8,
+      "rails": [0, 1]
+    },
+    {
+      "name": "porch_lower",
+      "outline": [[0, 57], [22, 57], [22, 67], [0, 67]],
+      "floor": 1,
+      "posts": "square",
+      "post": 0.75,
+      "spacing": 8,
+      "rails": [1, 2, 3]
+    },
+    {
+      "name": "porch_upper",
+      "outline": [[0, 57], [10, 57], [10, 67], [0, 67]],
+      "floor": 11,
+      "posts": "round",
+      "post": 1,
+      "spacing": 8,
+      "rails": [1, 2, 3]
+    }
+  ],
+  "stairs": [
+    {
+      "name": "deck_left",
+      "x": 55,
+      "z": 59.5,
+      "dx": 1,
+      "dz": 0,
+      "width": 4,
+      "from": 11,
+      "to": 5.5,
+      "rise": 0.5833333333333334,
+      "tread": 0.9166666666666666,
+      "rails": true
+    },
+    {
+      "name": "to_pool",
+      "x": 66.66666666666667,
+      "z": 62,
+      "dx": 0,
+      "dz": 1,
+      "width": 4,
+      "from": 5.5,
+      "to": 0,
+      "rise": 0.5833333333333334,
+      "tread": 0.9166666666666666,
+      "rails": true
+    },
+    {
+      "name": "porch",
+      "x": 0,
+      "z": 62,
+      "dx": -1,
+      "dz": 0,
+      "width": 4,
+      "from": 11,
+      "to": 0,
+      "rise": 0.5833333333333334,
+      "tread": 0.9166666666666666,
+      "rails": true
+    }
+  ]
+}

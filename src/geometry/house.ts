@@ -32,12 +32,19 @@ export type WallId = 'front' | 'back' | 'left' | 'right';
 export interface OpeningSpec {
   kind: 'window' | 'door';
   wall: WallId;
-  /** Feet from the left corner, standing outside the wall. */
+  /** Feet from the left corner, standing outside the wall. The whole group starts here. */
   offset: number;
-  /** Feet above the ground. Doors are built at 0. */
+  /** Feet above the ground. Shared by every unit in the group. */
   sill: number;
-  width: number;
   height: number;
+  /** Width of each unit, left to right. One entry is a single window or door. */
+  units: readonly number[];
+}
+
+export function openingWidth(opening: Pick<OpeningSpec, 'units'>): number {
+  let sum = 0;
+  for (const unit of opening.units) sum += unit;
+  return sum;
 }
 
 export interface HouseSpec {
@@ -77,9 +84,9 @@ export const SAMPLE_HOUSE: HouseSpec = {
   ridge: 'z',
   overhang: STANDARD_OVERHANG_FT,
   openings: [
-    { kind: 'door', wall: 'front', offset: 2, sill: 0, width: 3, height: 7 },
-    { kind: 'window', wall: 'front', offset: 8, sill: 3, width: 4, height: 4 },
-    { kind: 'window', wall: 'right', offset: 20, sill: 4, width: 5, height: 3 },
+    { kind: 'door', wall: 'front', offset: 2, sill: 0, height: 7, units: [3] },
+    { kind: 'window', wall: 'front', offset: 8, sill: 3, height: 4, units: [4] },
+    { kind: 'window', wall: 'right', offset: 20, sill: 4, height: 3, units: [5] },
   ],
 };
 
@@ -163,6 +170,27 @@ export function eaveEdgeHeight(spec: HouseSpec): number {
   return spec.height - spec.overhang * slope(spec);
 }
 
+/**
+ * Roof surface height, in feet, at a point in the wing's own plan.
+ * The origin is the wing center. Null when the point is outside the roof, including the overhang.
+ */
+export function roofHeightAt(spec: HouseSpec, x: number, z: number): number | null {
+  if (effectiveRidge(spec) === 'x') return roofHeightAlongZ(swapSpec(spec), z, x);
+  return roofHeightAlongZ(spec, x, z);
+}
+
+/** Highest roof surface over a local axis-aligned rectangle. Null when the rectangle misses the roof. */
+export function maxRoofHeight(
+  spec: HouseSpec,
+  x0: number,
+  x1: number,
+  z0: number,
+  z1: number,
+): number | null {
+  if (effectiveRidge(spec) === 'x') return maxRoofAlongZ(swapSpec(spec), z0, z1, x0, x1);
+  return maxRoofAlongZ(spec, x0, x1, z0, z1);
+}
+
 /** Axis-aligned bounds of the roof surface and walls, in feet. */
 export function houseExtents(spec: HouseSpec): { min: Vec3; max: Vec3 } {
   const o = spec.overhang;
@@ -175,16 +203,34 @@ export function houseExtents(spec: HouseSpec): { min: Vec3; max: Vec3 } {
 }
 
 export function openingFits(spec: HouseSpec, opening: OpeningSpec): boolean {
-  const sill = opening.kind === 'door' ? 0 : opening.sill;
+  const width = openingWidth(opening);
   const length = WALLS[opening.wall](spec.width, spec.depth).length;
-  return (
-    opening.width > 0 &&
-    opening.height > 0 &&
-    opening.offset >= -1e-6 &&
-    sill >= -1e-6 &&
-    opening.offset + opening.width <= length + 1e-6 &&
-    sill + opening.height <= spec.height + 1e-6
-  );
+  const head = opening.sill + opening.height;
+  if (opening.units.length === 0 || opening.units.some((unit) => !(unit > 0))) return false;
+  if (!(opening.height > 0) || opening.offset < -1e-6 || opening.sill < -1e-6) return false;
+  if (opening.offset + width > length + 1e-6) return false;
+  if (head <= spec.height + 1e-6) return true;
+  const limit = gableHeadLimit(spec, opening);
+  return limit !== null && head <= limit + 1e-6;
+}
+
+/** Highest head that still sits inside the gable triangle. Null when this wall has no gable. */
+function gableHeadLimit(spec: HouseSpec, opening: OpeningSpec): number | null {
+  const p = slope(spec);
+  if (spec.roof !== 'gable' || !(p > 0)) return null;
+  const ridge = effectiveRidge(spec);
+  const gableEnd = ridge === 'z'
+    ? opening.wall === 'front' || opening.wall === 'back'
+    : opening.wall === 'left' || opening.wall === 'right';
+  if (!gableEnd) return null;
+  const span = ridge === 'z' ? spec.width : spec.depth;
+  const half = span / 2;
+  const start = opening.offset;
+  const end = start + openingWidth(opening);
+  const far = Math.max(Math.abs(start - half), Math.abs(end - half));
+  if (far > half + 1e-6) return null;
+  const thickness = spec.overhang > 0 ? ROOF_THICKNESS_FT : 0;
+  return spec.height - thickness + (half - far) * p;
 }
 
 class Builder {
@@ -223,6 +269,39 @@ class Builder {
 function slope(spec: Pick<HouseSpec, 'roof' | 'pitch'>): number {
   if (spec.roof === 'flat') return 0;
   return risePerRun(spec.pitch);
+}
+
+function roofHeightAlongZ(spec: HouseSpec, x: number, z: number): number | null {
+  const { width: w, depth: d, height: h, overhang: o } = spec;
+  if (x < -w / 2 - o - 1e-8 || x > w / 2 + o + 1e-8) return null;
+  if (z < -d / 2 - o - 1e-8 || z > d / 2 + o + 1e-8) return null;
+  const p = slope(spec);
+  if (spec.roof === 'flat' || p === 0) return h;
+  if (spec.roof === 'shed') return h + (w / 2 - x) * p;
+  if (spec.roof === 'gable') return h + (w / 2 - Math.abs(x)) * p;
+  const inset = Math.min(w / 2 - Math.abs(x), d / 2 - Math.abs(z));
+  return h + inset * p;
+}
+
+function intervalDistance(origin: number, a: number, b: number): number {
+  if (origin < a) return a - origin;
+  if (origin > b) return origin - b;
+  return 0;
+}
+
+function maxRoofAlongZ(spec: HouseSpec, x0: number, x1: number, z0: number, z1: number): number | null {
+  const { width: w, depth: d, height: h, overhang: o } = spec;
+  const rx0 = Math.max(Math.min(x0, x1), -w / 2 - o);
+  const rx1 = Math.min(Math.max(x0, x1), w / 2 + o);
+  const rz0 = Math.max(Math.min(z0, z1), -d / 2 - o);
+  const rz1 = Math.min(Math.max(z0, z1), d / 2 + o);
+  if (rx1 < rx0 - 1e-8 || rz1 < rz0 - 1e-8) return null;
+  const p = slope(spec);
+  if (spec.roof === 'flat' || p === 0) return h;
+  if (spec.roof === 'shed') return h + (w / 2 - rx0) * p;
+  if (spec.roof === 'gable') return h + (w / 2 - intervalDistance(0, rx0, rx1)) * p;
+  const inset = Math.min(w / 2 - intervalDistance(0, rx0, rx1), d / 2 - intervalDistance(0, rz0, rz1));
+  return h + inset * p;
 }
 
 function round(n: number): number {
@@ -910,11 +989,31 @@ function addShedOrFlatRoof(
 
 function addOpening(mesh: Builder, spec: HouseSpec, opening: OpeningSpec): void {
   const wall = WALLS[opening.wall](spec.width, spec.depth);
-  const sill = opening.kind === 'door' ? 0 : opening.sill;
-  const u0 = opening.offset;
-  const u1 = opening.offset + opening.width;
-  const y0 = sill;
-  const y1 = sill + opening.height;
+  let cursor = opening.offset;
+  for (const width of opening.units) {
+    const unit = new Builder();
+    addOpeningUnit(unit, wall, opening, cursor, cursor + width);
+    const base = mesh.vertices.length;
+    mesh.vertices.push(...unit.vertices);
+    for (const face of unit.faces) {
+      mesh.faces.push({
+        verts: face.verts.map((index) => index + base),
+        material: face.material,
+      });
+    }
+    cursor += width;
+  }
+}
+
+function addOpeningUnit(
+  mesh: Builder,
+  wall: WallFrame,
+  opening: OpeningSpec,
+  u0: number,
+  u1: number,
+): void {
+  const y0 = opening.sill;
+  const y1 = opening.sill + opening.height;
   const n0 = -PANEL_EMBED_FT;
   const n1 = PANEL_PROTRUDE_FT;
   const at = (u: number, y: number, n: number): Vec3 => [
@@ -1005,7 +1104,7 @@ export function toHouseObj(mesh: HouseMesh, mtllib: string): string {
 }
 
 /** Centimeters, rounded to 0.0001 cm so 1/3 ft does not print as 355.6000001. */
-function fmtCm(n: number): string {
+export function fmtCm(n: number): string {
   if (!Number.isFinite(n)) throw new Error('non-finite coordinate');
   const rounded = Math.round(n * 1e4) / 1e4;
   if (rounded === 0) return '0';

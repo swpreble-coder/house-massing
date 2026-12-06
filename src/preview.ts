@@ -1,31 +1,42 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { faceNormal } from './geometry/box';
+import { faceNormal, type Vec3 } from './geometry/box';
+import { DOOR_MATERIAL, ROOF_MATERIAL, WINDOW_MATERIAL } from './geometry/house';
 import {
-  DOOR_MATERIAL,
-  ROOF_MATERIAL,
-  WINDOW_MATERIAL,
-  buildHouse,
-  houseExtents,
-  type HouseSpec,
-} from './geometry/house';
+  CHIMNEY_MATERIAL,
+  DECK_MATERIAL,
+  POST_MATERIAL,
+  RAILING_MATERIAL,
+  buildMassing,
+  meshBounds,
+  type MassingFace,
+  type MassingSpec,
+} from './geometry/massing';
 
 const COLORS: Record<string, number> = {
   walls: 0xdbd4c2,
   [ROOF_MATERIAL]: 0x665c54,
   [WINDOW_MATERIAL]: 0x73a8c4,
   [DOOR_MATERIAL]: 0x7a4430,
+  [CHIMNEY_MATERIAL]: 0x9e523e,
+  [DECK_MATERIAL]: 0xb88452,
+  [POST_MATERIAL]: 0x7a5638,
+  [RAILING_MATERIAL]: 0x8c948f,
 };
 
-function geometryFor(house: ReturnType<typeof buildHouse>, material: string): THREE.BufferGeometry {
+function geometryFor(
+  vertices: readonly Vec3[],
+  faces: readonly MassingFace[],
+  material: string,
+): THREE.BufferGeometry {
   const positions: number[] = [];
   const normals: number[] = [];
-  for (const face of house.faces) {
+  for (const face of faces) {
     if (face.material !== material) continue;
-    const normal = faceNormal(house.vertices, face.verts);
+    const normal = faceNormal(vertices, face.verts);
     for (let i = 1; i < face.verts.length - 1; i++) {
       for (const index of [face.verts[0], face.verts[i], face.verts[i + 1]]) {
-        const v = house.vertices[index];
+        const v = vertices[index];
         positions.push(v[0], v[1], v[2]);
         normals.push(normal[0], normal[1], normal[2]);
       }
@@ -38,7 +49,7 @@ function geometryFor(house: ReturnType<typeof buildHouse>, material: string): TH
 }
 
 export interface PreviewController {
-  setHouse(spec: HouseSpec): void;
+  setMassing(spec: MassingSpec): void;
 }
 
 export function mountPreview(container: HTMLElement): PreviewController {
@@ -119,15 +130,15 @@ export function mountPreview(container: HTMLElement): PreviewController {
   controls.addEventListener('change', render);
 
   return {
-    setHouse(spec) {
-      const extent = houseExtents(spec);
-      size.width = extent.max[0] - extent.min[0];
-      size.depth = extent.max[2] - extent.min[2];
-      size.height = extent.max[1];
-      const house = buildHouse(spec);
+    setMassing(spec) {
+      const house = buildMassing(spec);
+      const bounds = meshBounds(house.vertices);
+      size.width = bounds.max[0] - bounds.min[0];
+      size.depth = bounds.max[2] - bounds.min[2];
+      size.height = bounds.max[1];
       for (const mesh of parts) {
         mesh.geometry.dispose();
-        mesh.geometry = geometryFor(house, mesh.name);
+        mesh.geometry = geometryFor(house.vertices, house.faces, mesh.name);
       }
       frame();
       render();
