@@ -69,9 +69,9 @@ export interface PreviewController {
 }
 
 export function mountPreview(container: HTMLElement): PreviewController {
-  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  renderer.setClearColor(0xe6eaec);
+  renderer.setClearColor(0xe6eaec, 1);
   container.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
@@ -126,7 +126,7 @@ export function mountPreview(container: HTMLElement): PreviewController {
     scene.add(mesh);
     return mesh;
   });
-  const edgeMaterial = new THREE.LineBasicMaterial({ color: 0x1c1b19 });
+  const edgeMaterial = new THREE.LineBasicMaterial({ color: 0x3e3a34 });
   const edgeLines: THREE.LineSegments[] = [];
   let edgesOn = false;
   let matched = false;
@@ -176,6 +176,8 @@ export function mountPreview(container: HTMLElement): PreviewController {
     if (!frameBox) {
       canvas.style.left = '0';
       canvas.style.top = '0';
+      canvas.style.right = 'auto';
+      canvas.style.bottom = 'auto';
       canvas.style.width = '100%';
       canvas.style.height = '100%';
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -190,6 +192,8 @@ export function mountPreview(container: HTMLElement): PreviewController {
     } else {
       canvas.style.left = `${frameBox.x}px`;
       canvas.style.top = `${frameBox.y}px`;
+      canvas.style.right = 'auto';
+      canvas.style.bottom = 'auto';
       canvas.style.width = `${frameBox.w}px`;
       canvas.style.height = `${frameBox.h}px`;
       renderer.setPixelRatio(1);

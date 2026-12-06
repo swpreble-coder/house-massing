@@ -43,7 +43,7 @@ npm run preview
 
 ## Check a photo
 
-Open the page with `?house=95` to preview `samples/house_95x79.json`. Load a photo on the view. It stays in this browser and is not uploaded. `photos/`, `*.jpg`, `*.jpeg`, and `*.heic` are gitignored.
+Open the page with `?house=95` to preview `samples/house_95x79.json`. Load a photo on the view. It stays in this browser and is not uploaded. Photos are gitignored (`photos/`, `*.jpg`, `*.jpeg`, `*.png`, `*.heic`), except the sample previews. A synthetic photo is a render of the model, not a picture of the house.
 
 **Model point** snaps to a corner. **Photo point** marks that corner on the photo. Five pairs enable **Solve**, which fits the camera and shows the mean error in pixels. The sliders nudge eye X, Y, Z, yaw, pitch, roll, and FOV. **Height** reports the height a photo click implies on the vertical line through the selected corner, and the pitch when the last two clicks are a peak and an eave of one part. **Synthetic photo** renders the model from a known camera and solves that picture. **Orbit** returns to the free view.
 

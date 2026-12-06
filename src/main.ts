@@ -546,17 +546,22 @@ function refresh() {
     exportNote.textContent = `Wall footprint ${formatNumber(foot.width)} × ${formatNumber(foot.depth)} ft. OBJ overall ${formatNumber(sizeX)} × ${formatNumber(sizeY)} × ${formatNumber(sizeZ)} cm (width × height × depth), Y-up.`;
   }
 
+  const lock = required<HTMLParagraphElement>('house-lock');
   if (lockedSpec) {
     viewCaption.textContent = 'samples/house_95x79.json';
-    roofReadout.textContent = 'The fields on the left are not this house.';
-    const lock = required<HTMLParagraphElement>('house-lock');
     lock.hidden = false;
     lock.textContent = 'Showing samples/house_95x79.json. The fields on the left are not this house.';
-  } else if (selection.kind === 'wing') {
+  } else {
+    lock.hidden = true;
+  }
+
+  if (selection.kind === 'wing') {
     const wing = selectedWing();
     const house = asHouse(wing);
     const roofName = wing.roof === 'flat' ? 'flat roof' : `${formatNumber(wing.pitch)}/12 ${wing.roof}`;
-    viewCaption.textContent = `${formatNumber(wing.width)} ft wide × ${formatNumber(wing.depth)} ft deep × ${formatNumber(wing.height)} ft walls, ${roofName}`;
+    if (!lockedSpec) {
+      viewCaption.textContent = `${formatNumber(wing.width)} ft wide × ${formatNumber(wing.depth)} ft deep × ${formatNumber(wing.height)} ft walls, ${roofName}`;
+    }
     const ridgeNote = wing.roof === 'hip' ? ' Hip ridge runs along the longer side.' : '';
     const skipped = mesh.skipped.length
       ? ` ${mesh.skipped.length} opening${mesh.skipped.length === 1 ? '' : 's'} sit outside a wall and are left out.`
@@ -564,18 +569,26 @@ function refresh() {
     roofReadout.textContent = `Ridge ${formatNumber(ridgeHeightOf(house))} ft. Eave edge ${formatNumber(eaveEdgeHeight(house))} ft.${ridgeNote}${skipped}`;
     markOpenings(wing);
   } else if (selection.kind === 'chimney') {
-    const chimney = spec.chimneys[chimneys.findIndex((row) => row.id === selection.id)];
-    viewCaption.textContent = `Chimney ${chimney.name}, ${formatNumber(chimney.width)} × ${formatNumber(chimney.depth)} ft`;
-    roofReadout.textContent = `${formatNumber(chimney.rise)} ft above the highest roof under it.`;
+    const chimney = chimneys.find((row) => row.id === selection.id);
+    if (chimney) {
+      if (!lockedSpec) viewCaption.textContent = `Chimney ${chimney.name}, ${formatNumber(chimney.width)} × ${formatNumber(chimney.depth)} ft`;
+      roofReadout.textContent = `${formatNumber(chimney.rise)} ft above the highest roof under it.`;
+    }
   } else if (selection.kind === 'deck') {
-    const deck = spec.decks[decks.findIndex((row) => row.id === selection.id)];
-    viewCaption.textContent = `Deck ${deck.name}, floor at ${formatNumber(deck.floor)} ft`;
-    roofReadout.textContent = `Slab ${formatNumber(DECK_THICKNESS_FT)} ft thick. ${deck.outline.length} corners. Railing ${formatNumber(RAILING_HEIGHT_FT)} ft on ${deck.rails.length} edge${deck.rails.length === 1 ? '' : 's'}.`;
+    const deck = decks.find((row) => row.id === selection.id);
+    if (deck) {
+      if (!lockedSpec) viewCaption.textContent = `Deck ${deck.name}, floor at ${formatNumber(deck.floor)} ft`;
+      roofReadout.textContent = `Slab ${formatNumber(DECK_THICKNESS_FT)} ft thick. ${deck.outline.length} corners. Railing ${formatNumber(RAILING_HEIGHT_FT)} ft on ${deck.rails.length} edge${deck.rails.length === 1 ? '' : 's'}.`;
+    }
   } else {
-    const flight = spec.stairs[stairs.findIndex((row) => row.id === selection.id)];
-    const count = Math.ceil((flight.from - flight.to) / flight.rise - 1e-9);
-    viewCaption.textContent = `Stairs ${flight.name}, ${count} steps from ${formatNumber(flight.from)} ft to ${formatNumber(flight.to)} ft`;
-    roofReadout.textContent = `Rise ${formatNumber(flight.rise)} ft, tread ${formatNumber(flight.tread)} ft, ${formatNumber(flight.width)} ft wide.`;
+    const flight = stairs.find((row) => row.id === selection.id);
+    if (flight) {
+      const count = Math.ceil((flight.from - flight.to) / flight.rise - 1e-9);
+      if (!lockedSpec) {
+        viewCaption.textContent = `Stairs ${flight.name}, ${count} steps from ${formatNumber(flight.from)} ft to ${formatNumber(flight.to)} ft`;
+      }
+      roofReadout.textContent = `Rise ${formatNumber(flight.rise)} ft, tread ${formatNumber(flight.tread)} ft, ${formatNumber(flight.width)} ft wide.`;
+    }
   }
   preview.setMassing(spec);
   photoCheck.setSpec(spec);

@@ -322,13 +322,11 @@ function ridgeEndsLocal(spec: HouseSpec): Vec3[] {
 
 function gablePeaksLocal(spec: HouseSpec): { end: 'low' | 'high'; at: Vec3 }[] {
   if (spec.roof !== 'gable' || !(spec.pitch > 0) || spec.walls === false) return [];
-  const alongZ = effectiveRidge(spec) === 'z';
-  const depth = alongZ ? spec.depth : spec.width;
-  const y = ridgeHeightOf(spec);
-  const toReal = (z: number): Vec3 => (alongZ ? [0, y, z] : [z, y, 0]);
+  const ends = ridgeEndsLocal(spec);
+  if (ends.length !== 2) return [];
   return [
-    { end: 'low', at: toReal(-depth / 2) },
-    { end: 'high', at: toReal(depth / 2) },
+    { end: 'low', at: ends[0] },
+    { end: 'high', at: ends[1] },
   ];
 }
 

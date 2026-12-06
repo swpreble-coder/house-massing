@@ -1,9 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import * as THREE from 'three';
 import type { Vec3 } from '../src/geometry/box';
 import { SAMPLE_HOUSE, eaveEdgeHeight, ridgeHeightOf } from '../src/geometry/house';
 import { buildMassing, parseMassing, singleWing } from '../src/geometry/massing';
 import {
+  cameraBasis,
   demoCamera,
   heightAt,
   impliedPitch,
@@ -42,7 +44,10 @@ describe('key points', () => {
     for (const ridge of ridges) expect(ridge.at[1]).toBeCloseTo(ridgeHeightOf(SAMPLE_HOUSE), 5);
     expect(points.map((point) => point.name)).toEqual(expect.arrayContaining(['main.peak.low', 'main.peak.high']));
     const mesh = buildMassing(spec);
-    for (const point of [...eaves, ...ridges]) expect(nearMesh(point.at, mesh.vertices, 0.05)).toBe(true);
+    for (const point of points) {
+      if (point.role === 'wall') continue;
+      expect(nearMesh(point.at, mesh.vertices, 0.05)).toBe(true);
+    }
   });
 
   it('names the 95 ft house corners', () => {
@@ -96,7 +101,7 @@ describe('camera match', () => {
       photo: project(truth, point.at, width, height) as [number, number],
     }));
     const solved = solveCamera(pairs.slice(0, 6), width, height);
-    expect(solved.meanErrorPx).toBeLessThan(1);
+    expect(solved.meanErrorPx).toBeLessThan(0.1);
     for (const pair of pairs.slice(6)) {
       const hit = project(solved.camera, pair.model, width, height);
       expect(hit).not.toBeNull();
@@ -104,6 +109,32 @@ describe('camera match', () => {
     }
     expect(dist(solved.camera.eye, truth.eye)).toBeLessThan(0.25);
     expect(Math.abs(solved.camera.fovY - truth.fovY)).toBeLessThan(0.25);
+  });
+
+  it('uses the same pixels as a three.js camera', () => {
+    const basis = cameraBasis(truth);
+    const camera = new THREE.PerspectiveCamera(truth.fovY, width / height, 0.05, 5000);
+    const matrix = new THREE.Matrix4().makeBasis(
+      new THREE.Vector3(basis.right[0], basis.right[1], basis.right[2]),
+      new THREE.Vector3(basis.up[0], basis.up[1], basis.up[2]),
+      new THREE.Vector3(-basis.forward[0], -basis.forward[1], -basis.forward[2]),
+    );
+    matrix.setPosition(truth.eye[0], truth.eye[1], truth.eye[2]);
+    camera.matrixAutoUpdate = false;
+    camera.matrix.copy(matrix);
+    camera.updateMatrixWorld(true);
+    const samples = keyPoints(house95()).slice(0, 12);
+    let seen = 0;
+    for (const point of samples) {
+      const hit = project(truth, point.at, width, height);
+      if (!hit) continue;
+      seen += 1;
+      const ndc = new THREE.Vector3(point.at[0], point.at[1], point.at[2]).project(camera);
+      const px = (ndc.x * 0.5 + 0.5) * width;
+      const py = (0.5 - ndc.y * 0.5) * height;
+      expect(Math.hypot(px - hit[0], py - hit[1])).toBeLessThan(0.05);
+    }
+    expect(seen).toBeGreaterThan(0);
   });
 
   it('reads an eave height and a gable pitch', () => {
