@@ -10,6 +10,7 @@
     "test:e2e": "playwright test",
     "samples": "vite-node scripts/write-samples.ts",
     "preview": "vite-node scripts/render-preview.ts",
+    "prove": "vite-node scripts/prove-openings.ts",
     "keypoints": "vite-node scripts/keypoints.ts",
     "match": "vite-node scripts/match.ts"
   },
