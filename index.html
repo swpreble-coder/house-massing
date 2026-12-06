@@ -10,7 +10,7 @@
   <body>
     <header>
       <h1>House massing</h1>
-      <p>Scale a photo or type the size in feet. This download is the house box in centimeters, Y-up, for Structure Studios.</p>
+      <p>Scale a photo or type the size in feet. The download is one house, roof and openings included, in centimeters, Y-up, for Structure Studios.</p>
     </header>
     <main>
       <form id="dims" class="panel" autocomplete="off">
@@ -23,18 +23,51 @@
           <input id="depth" type="number" min="0" step="any" />
         </label>
         <label>
-          Height (ft)
+          Wall height (ft)
           <input id="height" type="number" min="0" step="any" />
         </label>
+        <label>
+          Roof
+          <select id="roof">
+            <option value="gable">Gable</option>
+            <option value="hip">Hip</option>
+            <option value="shed">Shed</option>
+            <option value="flat">Flat</option>
+          </select>
+        </label>
+        <label id="pitch-field">
+          Pitch (rise per 12)
+          <input id="pitch" type="number" min="0" step="any" />
+        </label>
+        <label id="ridge-field">
+          Ridge direction
+          <select id="ridge">
+            <option value="z">Along the depth</option>
+            <option value="x">Along the width</option>
+          </select>
+        </label>
+        <label>
+          Overhang (ft)
+          <input id="overhang" type="number" min="0" step="any" />
+        </label>
+        <p id="roof-readout" class="note"></p>
+        <div id="openings">
+          <h2>Windows and doors</h2>
+          <div id="opening-list"></div>
+          <div class="opening-actions">
+            <button id="add-window" type="button">Add window</button>
+            <button id="add-door" type="button">Add door</button>
+          </div>
+        </div>
         <p id="export-note" class="note"></p>
-        <p id="form-error" class="note" hidden>Enter a width, depth, and height greater than zero.</p>
+        <p id="form-error" class="note" hidden>Enter a width, depth, and wall height greater than zero.</p>
         <button id="export" type="button">Download house.obj</button>
         <p class="note">Also downloads house.mtl. The file is centimeters, Y-up. Nothing is uploaded.</p>
       </form>
 
       <section class="panel photos" aria-label="Reference photos">
         <h2>Reference photos</h2>
-        <p id="photo-hint" class="photo-note">Head-on photos are the most accurate. Draw one line of known length to scale the photo, then trace straight lines on it. Perspective is not corrected. Photos stay in this browser and are never uploaded.</p>
+        <p id="photo-hint" class="photo-note">Head-on photos are the most accurate. Draw one line of known length to scale the photo, then trace lines and rectangles on it. Perspective is not corrected. Photos stay in this browser and are never uploaded.</p>
         <label class="file-button">
           Add photos
           <input id="photos" type="file" accept="image/*" multiple />
@@ -46,7 +79,8 @@
           <p id="trace-title" class="trace-title"></p>
           <div class="tracer-toolbar">
             <button id="mode-scale" class="mode-button" type="button" aria-pressed="true">Scale</button>
-            <button id="mode-measure" class="mode-button" type="button" aria-pressed="false">Measure</button>
+            <button id="mode-measure" class="mode-button" type="button" aria-pressed="false">Line</button>
+            <button id="mode-rect" class="mode-button" type="button" aria-pressed="false">Rectangle</button>
             <label>
               Known length
               <input id="scale-length" type="text" inputmode="decimal" spellcheck="false" placeholder="16 or 6'8&quot;" autocomplete="off" />
@@ -61,7 +95,7 @@
             <svg id="trace-overlay"></svg>
           </div>
           <ul id="measure-list"></ul>
-          <p class="note">Width, depth, and wall height update the box. Eave, ridge, window, and door stay on the photo for the next build.</p>
+          <p class="note">A line sets width, depth, wall height, eave height, or ridge height. A rectangle sets a window or a door. The fields stay editable.</p>
         </div>
       </section>
 

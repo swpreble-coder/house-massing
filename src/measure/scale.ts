@@ -69,6 +69,8 @@ export interface HouseMeasures {
   width?: number;
   depth?: number;
   height?: number;
+  /** Last traced ridge, ground to ridge, in feet. */
+  ridgeHeight?: number;
   eaves: number[];
   ridges: number[];
   openings: Opening[];
@@ -153,9 +155,11 @@ export function collectMeasures(traces: readonly AssignedTrace[], scale: number 
         break;
       case 'eave':
         result.eaves.push(length);
+        result.height = length;
         break;
       case 'ridge':
         result.ridges.push(length);
+        result.ridgeHeight = length;
         break;
       case 'window':
       case 'door':
@@ -210,6 +214,34 @@ export function parseLengthFeet(input: string): number | null {
   const feetOnly = text.match(/^(\d+(?:\.\d+)?)$/);
   if (feetOnly) return positive(Number(feetOnly[1]));
   return null;
+}
+
+export interface PhotoOrigin {
+  /** Image x of the wall's left corner. */
+  leftX: number;
+  /** Image y of the ground. Image y grows downward. */
+  groundY: number;
+}
+
+/**
+ * A rectangle's width, height, and its place on the wall.
+ * Offset and sill are null until the photo has a corner and a ground line.
+ */
+export function measureRect(
+  shape: RectShape,
+  scale: number,
+  origin: PhotoOrigin | null,
+): { width: number; height: number; offset: number | null; sill: number | null } {
+  const left = Math.min(shape.a.x, shape.b.x);
+  const right = Math.max(shape.a.x, shape.b.x);
+  const top = Math.min(shape.a.y, shape.b.y);
+  const bottom = Math.max(shape.a.y, shape.b.y);
+  return {
+    width: pixelsToFeet(right - left, scale),
+    height: pixelsToFeet(bottom - top, scale),
+    offset: origin ? (left - origin.leftX) * scale : null,
+    sill: origin ? (origin.groundY - bottom) * scale : null,
+  };
 }
 
 export function formatFeet(feet: number): string {

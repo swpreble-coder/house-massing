@@ -83,6 +83,7 @@ function drawSide(): Buffer {
 }
 
 async function dragLine(page: Page, stage: Locator, image: Locator, x0: number, y0: number, x1: number, y1: number) {
+  await stage.scrollIntoViewIfNeeded();
   const box = await stage.boundingBox();
   if (!box) throw new Error('trace stage has no box');
   const natural = await image.evaluate((img: HTMLImageElement) => ({
@@ -176,8 +177,8 @@ test('traced feet become the OBJ bounding box in centimeters', async ({ page }) 
   expect(await lineLength(page.locator('#trace-overlay line.trace'))).toBe(400);
   await page.getByLabel('Assign 40 ft').selectOption('depth');
   await expect(page.locator('#depth')).toHaveValue('40');
-  await expect(page.locator('#view-caption')).toHaveText('30 ft wide × 40 ft deep × 12 ft high');
-  await expect(page.locator('#export-note')).toContainText('914.4 × 1219.2 × 365.76 cm');
+  await expect(page.locator('#view-caption')).toHaveText('30 ft wide × 40 ft deep × 12 ft walls, 6/12 gable');
+  await expect(page.locator('#export-note')).toContainText('975.36 × 594.36 × 1280.16 cm');
   await page.locator('.photo-open img').last().evaluate((img: HTMLImageElement) => img.decode());
   await page.screenshot({ path: join(proof, 'photo_trace_side.png') });
 
@@ -219,9 +220,9 @@ test('traced feet become the OBJ bounding box in centimeters', async ({ page }) 
     `measured bbox cm: X ${size[0]} (${minX} to ${maxX}), Y ${size[1]} (${minY} to ${maxY}), Z ${size[2]} (${minZ} to ${maxZ})`,
   );
 
-  expect(size[0]).toBeCloseTo(30 * CM_PER_FOOT, 4);
-  expect(size[1]).toBeCloseTo(12 * CM_PER_FOOT, 4);
-  expect(size[2]).toBeCloseTo(40 * CM_PER_FOOT, 4);
+  expect(size[0]).toBeCloseTo(32 * CM_PER_FOOT, 4);
+  expect(size[1]).toBeCloseTo(19.5 * CM_PER_FOOT, 4);
+  expect(size[2]).toBeCloseTo(42 * CM_PER_FOOT, 4);
   expect(minY).toBeCloseTo(0, 6);
   expect(minX).toBeCloseTo(-maxX, 6);
   expect(minZ).toBeCloseTo(-maxZ, 6);
@@ -231,3 +232,168 @@ test('traced feet become the OBJ bounding box in centimeters', async ({ page }) 
   expect(imageOut.drawnPixels).toBeGreaterThan(8000);
   console.log(`proof dir: ${proof}`);
 });
+
+test('traced roof and openings are in the exported house', async ({ page }) => {
+  const dir = mkdtempSync(join(tmpdir(), 'massing-openings-'));
+  const proof = process.env.PROOF_DIR ?? join(dir, 'proof');
+  mkdirSync(proof, { recursive: true });
+  const frontPath = join(dir, 'front.png');
+  const sidePath = join(dir, 'side.png');
+  writeFileSync(frontPath, drawFront());
+  writeFileSync(sidePath, drawSide());
+
+  await page.goto('/');
+  while (await page.locator('.opening-remove').count()) {
+    await page.locator('.opening-remove').first().click();
+  }
+  await expect(page.locator('.opening')).toHaveCount(0);
+
+  await page.locator('#photos').setInputFiles([frontPath, sidePath]);
+  await page.locator('#trace-image').evaluate((img: HTMLImageElement) => img.decode());
+  await expect.poll(async () => (await page.locator('#trace-overlay').boundingBox())?.width ?? 0).toBeGreaterThan(600);
+  const stage = page.locator('#trace-stage');
+  const image = page.locator('#trace-image');
+
+  await dragLine(page, stage, image, 40, 36, 200, 36);
+  await page.getByLabel('Known length').fill('16');
+  await page.getByRole('button', { name: 'Set scale' }).click();
+  await expect(page.locator('#scale-readout')).toHaveText('16 ft = 160 px, so 0.1 ft per pixel.');
+
+  await dragLine(page, stage, image, 40, 80, 340, 80);
+  await dragLine(page, stage, image, 40, 80, 40, 200);
+  await dragLine(page, stage, image, 340, 80, 340, 200);
+  await dragLine(page, stage, image, 300, 5, 300, 200);
+  await page.getByLabel('Assign 30 ft').selectOption('width');
+  await page.getByLabel('Assign 12 ft').nth(0).selectOption('wall-height');
+  await page.getByLabel('Assign 12 ft').nth(1).selectOption('eave');
+  await page.getByLabel('Assign 19.5 ft').selectOption('ridge');
+  await expect(page.locator('#width')).toHaveValue('30');
+  await expect(page.locator('#height')).toHaveValue('12');
+  await expect(page.locator('#pitch')).toHaveValue('6');
+
+  await page.locator('#mode-rect').click();
+  await expect(page.locator('#mode-rect')).toHaveAttribute('aria-pressed', 'true');
+  await dragLine(page, stage, image, 80, 130, 110, 200);
+  await dragLine(page, stage, image, 160, 120, 200, 160);
+  const doorRect = page.locator('#trace-overlay rect.trace').nth(0);
+  const windowRect = page.locator('#trace-overlay rect.trace').nth(1);
+  await expect(doorRect).toHaveAttribute('width', '30');
+  await expect(doorRect).toHaveAttribute('height', '70');
+  await expect(windowRect).toHaveAttribute('width', '40');
+  await expect(windowRect).toHaveAttribute('height', '40');
+  await page.getByLabel('Assign 3 × 7 ft').selectOption('door');
+  await expect(page.getByLabel('Wall for 3 × 7 ft')).toHaveValue('front');
+  await page.getByLabel('Assign 4 × 4 ft').selectOption('window');
+  await expect(page.getByLabel('Wall for 4 × 4 ft')).toHaveValue('front');
+  await expect(page.getByRole('group', { name: 'Door on the front' })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Window on the front' })).toBeVisible();
+
+  await page.screenshot({ path: join(proof, 'openings_front.png') });
+
+  await page.getByRole('button', { name: 'side.png' }).click();
+  await page.locator('#trace-image').evaluate((img: HTMLImageElement) => img.decode());
+  await expect(page.locator('#mode-scale')).toHaveAttribute('aria-pressed', 'true');
+  await dragLine(page, stage, image, 40, 36, 240, 36);
+  await page.getByLabel('Known length').fill('20');
+  await page.getByRole('button', { name: 'Set scale' }).click();
+  await dragLine(page, stage, image, 40, 100, 440, 100);
+  await dragLine(page, stage, image, 40, 100, 40, 220);
+  await page.getByLabel('Assign 40 ft').selectOption('depth');
+  await page.getByLabel('Assign 12 ft').selectOption('wall-height');
+  await page.locator('#mode-rect').click();
+  await dragLine(page, stage, image, 140, 160, 190, 190);
+  await expect(page.locator('#trace-overlay rect.trace')).toHaveAttribute('width', '50');
+  await expect(page.locator('#trace-overlay rect.trace')).toHaveAttribute('height', '30');
+  await page.getByLabel('Assign 5 × 3 ft').selectOption('window');
+  await page.getByLabel('Wall for 5 × 3 ft').selectOption('right');
+  await expect(page.locator('#depth')).toHaveValue('40');
+  await expect(page.getByRole('group', { name: 'Window 2 on the right' })).toBeVisible();
+  await page.screenshot({ path: join(proof, 'openings_side.png') });
+
+  await page.locator('#overhang').fill('2');
+  await expect(page.locator('#roof-readout')).toContainText('Eave edge 11 ft');
+  await page.getByRole('button', { name: 'Add window' }).click();
+  await expect(page.locator('.opening')).toHaveCount(4);
+  await page.locator('.opening-remove').last().click();
+  await expect(page.locator('.opening')).toHaveCount(3);
+  await page.locator('#overhang').fill('1');
+  await expect(page.locator('#roof-readout')).toContainText('Eave edge 11.5 ft');
+  await expect(page.locator('#roof-readout')).toContainText('Ridge 19.5 ft');
+  await page.getByRole('group', { name: 'Door on the front' }).getByLabel('Width').fill('4');
+
+  const downloads: { name: string; body: string }[] = [];
+  page.on('download', async (download) => {
+    const path = await download.path();
+    if (!path) return;
+    downloads.push({ name: download.suggestedFilename(), body: readFileSync(path, 'utf8') });
+  });
+  await page.getByRole('button', { name: 'Download house.obj' }).click();
+  await expect.poll(() => downloads.length).toBe(2);
+
+  const obj = downloads.find((file) => file.name === 'house.obj');
+  const mtl = downloads.find((file) => file.name === 'house.mtl');
+  if (!obj || !mtl) throw new Error('house.obj and house.mtl did not both download');
+  const parsed = parseObj(obj.body);
+  for (const name of parsed.materials) {
+    expect(mtl.body).toContain(`newmtl ${name}`);
+  }
+  expect(parsed.materials).toEqual(expect.arrayContaining(['walls', 'roof', 'door', 'window']));
+  expect(parsed.objects).toEqual(['house']);
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let minZ = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  let maxZ = -Infinity;
+  for (const [x, y, z] of parsed.vertices) {
+    minX = Math.min(minX, x);
+    minY = Math.min(minY, y);
+    minZ = Math.min(minZ, z);
+    maxX = Math.max(maxX, x);
+    maxY = Math.max(maxY, y);
+    maxZ = Math.max(maxZ, z);
+  }
+  console.log(
+    `traced house bbox cm: X ${maxX - minX}, Y ${maxY - minY}, Z ${maxZ - minZ}; eave edge target ${11.5 * CM_PER_FOOT}`,
+  );
+  expect(maxX - minX).toBeCloseTo(32 * CM_PER_FOOT, 3);
+  expect(maxY - minY).toBeCloseTo(19.5 * CM_PER_FOOT, 3);
+  expect(maxZ - minZ).toBeCloseTo(42 * CM_PER_FOOT, 3);
+  expect(minY).toBeCloseTo(0, 4);
+  const eave = parsed.vertices.some(
+    (v) => Math.abs(Math.abs(v[0]) - 16 * CM_PER_FOOT) < 0.05 && Math.abs(v[1] - 11.5 * CM_PER_FOOT) < 0.05,
+  );
+  expect(eave).toBe(true);
+
+  const doorVerts = vertsFor(parsed, 'door');
+  expect(doorVerts.length).toBeGreaterThan(0);
+  expect(Math.min(...doorVerts.map((v) => v[1]))).toBeCloseTo(0, 3);
+  expect(Math.max(...doorVerts.map((v) => v[1]))).toBeCloseTo(7 * CM_PER_FOOT, 3);
+  expect(Math.max(...doorVerts.map((v) => v[0])) - Math.min(...doorVerts.map((v) => v[0]))).toBeCloseTo(4 * CM_PER_FOOT, 3);
+  expect(Math.min(...doorVerts.map((v) => v[2]))).toBeLessThan(-20 * CM_PER_FOOT);
+
+  const windows = vertsFor(parsed, 'window');
+  const onFront = windows.filter((v) => v[2] < -20 * CM_PER_FOOT);
+  const onRight = windows.filter((v) => v[0] > 15 * CM_PER_FOOT);
+  expect(onFront.length).toBeGreaterThan(0);
+  expect(onRight.length).toBeGreaterThan(0);
+  expect(Math.min(...onFront.map((v) => v[1]))).toBeCloseTo(4 * CM_PER_FOOT, 3);
+
+  const frontView = renderPreview(parsed, 1400, 900, 'front');
+  const backView = renderPreview(parsed, 1400, 900, 'back');
+  writeFileSync(join(proof, 'traced_house_front.png'), frontView.png);
+  writeFileSync(join(proof, 'traced_house_back.png'), backView.png);
+  expect(frontView.drawnPixels).toBeGreaterThan(8000);
+  expect(backView.drawnPixels).toBeGreaterThan(8000);
+  console.log(`proof dir: ${proof}`);
+});
+
+function vertsFor(parsed: ReturnType<typeof parseObj>, material: string) {
+  const ids = new Set<number>();
+  for (const face of parsed.faces) {
+    if (face.material !== material) continue;
+    for (const index of face.verts) ids.add(index);
+  }
+  return [...ids].map((index) => parsed.vertices[index]);
+}

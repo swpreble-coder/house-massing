@@ -34,7 +34,7 @@ header p,
 
 main {
   display: grid;
-  grid-template-columns: 280px minmax(680px, 1.35fr) minmax(300px, 0.8fr);
+  grid-template-columns: 320px minmax(680px, 1.35fr) minmax(300px, 0.8fr);
   gap: 16px;
   padding: 12px 24px 24px;
   align-items: stretch;
@@ -108,9 +108,64 @@ button:disabled {
   display: none;
 }
 
-.photos h2 {
+.photos h2,
+#openings h2 {
   margin: 0 0 6px;
   font-size: 1rem;
+}
+
+#openings {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.opening {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid #ddd6cb;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.opening-head,
+.opening-actions,
+.opening-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: end;
+}
+
+.opening-grid label,
+.opening-head select {
+  flex: 1 1 90px;
+  min-width: 0;
+}
+
+.opening-remove,
+.opening-actions button,
+#add-window,
+#add-door {
+  background: #fff;
+  color: #1c1b19;
+  border: 1px solid #cfc6b8;
+  font-weight: 600;
+}
+
+#add-window,
+#add-door,
+.opening-remove {
+  padding: 6px 8px;
+  font-size: 0.78rem;
+}
+
+.opening-warn {
+  margin: 0;
+  color: #8a3d2f;
+  font-size: 0.75rem;
 }
 
 #photo-list {

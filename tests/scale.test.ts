@@ -5,6 +5,7 @@ import {
   fitContain,
   formatFeet,
   imagePointFromClient,
+  measureRect,
   mergeBoxDimensions,
   parseLengthFeet,
   pixelsToFeet,
@@ -93,9 +94,9 @@ describe('assignment', () => {
     const measured = collectMeasures(
       [
         { shape: line(0, 0, 300, 0), role: 'width' },
-        { shape: line(0, 0, 0, 120), role: 'wall-height' },
-        { shape: line(0, 0, 400, 0), role: 'depth' },
         { shape: line(0, 0, 50, 0), role: 'eave' },
+        { shape: line(0, 0, 400, 0), role: 'depth' },
+        { shape: line(0, 0, 0, 120), role: 'wall-height' },
         { shape: line(0, 0, 70, 0), role: 'ridge' },
         { shape: { kind: 'rect', a: { x: 0, y: 0 }, b: { x: 40, y: 80 } }, role: 'window' },
         { shape: line(0, 0, 36, 0), role: 'door' },
@@ -108,6 +109,7 @@ describe('assignment', () => {
     expect(measured.height).toBe(12);
     expect(measured.eaves).toEqual([5]);
     expect(measured.ridges).toEqual([7]);
+    expect(measured.ridgeHeight).toBe(7);
     expect(measured.openings).toEqual([
       { role: 'window', width: 4, height: 8 },
       { role: 'door', width: 3.6, height: 3.6 },
@@ -128,6 +130,33 @@ describe('assignment', () => {
       ridges: [],
       openings: [],
     });
+  });
+
+  it('places a rectangle from the wall corner and the ground', () => {
+    const placed = measureRect(
+      { kind: 'rect', a: { x: 80, y: 130 }, b: { x: 110, y: 200 } },
+      scale,
+      { leftX: 40, groundY: 200 },
+    );
+    expect(placed).toEqual({ width: 3, height: 7, offset: 4, sill: 0 });
+    expect(measureRect({ kind: 'rect', a: { x: 0, y: 0 }, b: { x: 40, y: 80 } }, scale, null)).toEqual({
+      width: 4,
+      height: 8,
+      offset: null,
+      sill: null,
+    });
+  });
+
+  it('lets a later eave replace the wall height', () => {
+    const measured = collectMeasures(
+      [
+        { shape: line(0, 0, 0, 120), role: 'wall-height' },
+        { shape: line(0, 0, 0, 140), role: 'eave' },
+      ],
+      scale,
+    );
+    expect(measured.height).toBe(14);
+    expect(measured.eaves).toEqual([14]);
   });
 
   it('uses the longer side when a rectangle is assigned to a single length', () => {

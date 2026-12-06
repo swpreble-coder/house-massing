@@ -7,7 +7,7 @@ export const CM_PER_FOOT = 30.48;
 
 /**
  * Standard roof overhang in feet. Active since 2026-12-02.
- * The box this file writes does not include the roof yet.
+ * The full house, including this overhang, is built in `house.ts`.
  */
 export const STANDARD_OVERHANG_FT = 1;
 
@@ -101,7 +101,7 @@ export function faceNormal(vertices: readonly Vec3[], face: readonly number[]): 
   return [n[0] / len, n[1] / len, n[2] / len];
 }
 
-function fmt(n: number): string {
+export function fmt(n: number): string {
   if (!Number.isFinite(n)) throw new Error('non-finite coordinate');
   const rounded = Math.round((n + 0) * 1e8) / 1e8;
   if (rounded === 0) return '0';

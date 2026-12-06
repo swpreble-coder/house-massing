@@ -1,19 +1,31 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { buildBox, faceNormal, type Mesh } from './geometry/box';
+import { faceNormal } from './geometry/box';
+import {
+  DOOR_MATERIAL,
+  ROOF_MATERIAL,
+  WINDOW_MATERIAL,
+  buildHouse,
+  houseExtents,
+  type HouseSpec,
+} from './geometry/house';
 
-function geometryFromMesh(mesh: Mesh): THREE.BufferGeometry {
+const COLORS: Record<string, number> = {
+  walls: 0xdbd4c2,
+  [ROOF_MATERIAL]: 0x665c54,
+  [WINDOW_MATERIAL]: 0x73a8c4,
+  [DOOR_MATERIAL]: 0x7a4430,
+};
+
+function geometryFor(house: ReturnType<typeof buildHouse>, material: string): THREE.BufferGeometry {
   const positions: number[] = [];
   const normals: number[] = [];
-  for (const face of mesh.faces) {
-    const normal = faceNormal(mesh.vertices, face);
-    const [a, b, c, d] = face;
-    for (const tri of [
-      [a, b, c],
-      [a, c, d],
-    ]) {
-      for (const index of tri) {
-        const v = mesh.vertices[index];
+  for (const face of house.faces) {
+    if (face.material !== material) continue;
+    const normal = faceNormal(house.vertices, face.verts);
+    for (let i = 1; i < face.verts.length - 1; i++) {
+      for (const index of [face.verts[0], face.verts[i], face.verts[i + 1]]) {
+        const v = house.vertices[index];
         positions.push(v[0], v[1], v[2]);
         normals.push(normal[0], normal[1], normal[2]);
       }
@@ -26,7 +38,7 @@ function geometryFromMesh(mesh: Mesh): THREE.BufferGeometry {
 }
 
 export interface PreviewController {
-  setBox(width: number, depth: number, height: number): void;
+  setHouse(spec: HouseSpec): void;
 }
 
 export function mountPreview(container: HTMLElement): PreviewController {
@@ -57,7 +69,7 @@ export function mountPreview(container: HTMLElement): PreviewController {
       const halfFovX = Math.atan(Math.tan(halfFovY) * aspect);
       const radius = 0.5 * Math.hypot(size.width, size.height, size.depth);
       const dist = (radius / Math.sin(Math.min(halfFovX, halfFovY))) * 1.35;
-      const offset = new THREE.Vector3(0.7, 0.48, 0.9).normalize().multiplyScalar(dist);
+      const offset = new THREE.Vector3(0.7, 0.48, -0.9).normalize().multiplyScalar(dist);
       camera.position.copy(target).add(offset);
       camera.near = Math.max(0.1, dist / 200);
       camera.far = dist * 30;
@@ -78,9 +90,15 @@ export function mountPreview(container: HTMLElement): PreviewController {
   grid.position.y = -0.05;
   scene.add(grid);
 
-  const material = new THREE.MeshLambertMaterial({ color: 0xdbd4c2 });
-  const house = new THREE.Mesh(new THREE.BufferGeometry(), material);
-  scene.add(house);
+  const parts = Object.entries(COLORS).map(([name, color]) => {
+    const mesh = new THREE.Mesh(
+      new THREE.BufferGeometry(),
+      new THREE.MeshLambertMaterial({ color }),
+    );
+    mesh.name = name;
+    scene.add(mesh);
+    return mesh;
+  });
 
   function render() {
     renderer.render(scene, camera);
@@ -101,13 +119,16 @@ export function mountPreview(container: HTMLElement): PreviewController {
   controls.addEventListener('change', render);
 
   return {
-    setBox(width, depth, height) {
-      size.width = width;
-      size.depth = depth;
-      size.height = height;
-      const box = buildBox(width, depth, height);
-      house.geometry.dispose();
-      house.geometry = geometryFromMesh(box);
+    setHouse(spec) {
+      const extent = houseExtents(spec);
+      size.width = extent.max[0] - extent.min[0];
+      size.depth = extent.max[2] - extent.min[2];
+      size.height = extent.max[1];
+      const house = buildHouse(spec);
+      for (const mesh of parts) {
+        mesh.geometry.dispose();
+        mesh.geometry = geometryFor(house, mesh.name);
+      }
       frame();
       render();
     },
