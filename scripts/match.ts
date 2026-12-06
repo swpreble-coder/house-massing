@@ -8,6 +8,11 @@ const housePath = flag('--house');
 const photoPath = flag('--photo');
 const pointsPath = flag('--points');
 const outPath = flag('--out');
+const fovText = optionalFlag('--fov');
+const fixedFov = fovText === undefined ? undefined : Number(fovText);
+if (fovText !== undefined && !(Number.isFinite(fixedFov) && fixedFov !== undefined && fixedFov > 0)) {
+  throw new Error('--fov must be a positive number of degrees');
+}
 
 const spec = loadHouse(housePath);
 const points = keyPoints(spec);
@@ -15,7 +20,7 @@ const mesh = buildMassing(spec);
 const photo = readFileSync(photoPath);
 const image = decodeImage(photo);
 const pairs = parsePairs(JSON.parse(readFileSync(pointsPath, 'utf8')), points);
-const solved = solveCamera(pairs, image.width, image.height);
+const solved = solveCamera(pairs, image.width, image.height, fixedFov);
 const overlay = renderOverlay({
   vertices: mesh.vertices,
   faces: mesh.faces,
@@ -27,14 +32,18 @@ const overlay = renderOverlay({
 mkdirSync(dirname(outPath), { recursive: true });
 writeFileSync(outPath, overlay.png);
 
-const { eye, yaw, pitch, roll, fovY } = solved.camera;
+const { eye, yaw, pitch, roll, fovY: solvedFov } = solved.camera;
 console.log(`eye ${eye.map((value) => value.toFixed(2)).join(' ')} ft`);
 console.log(`yaw ${yaw.toFixed(4)} rad`);
 console.log(`pitch ${pitch.toFixed(4)} rad`);
 console.log(`roll ${roll.toFixed(4)} rad`);
-console.log(`fov ${fovY.toFixed(2)} deg`);
+console.log(`fov ${solvedFov.toFixed(2)} deg`);
 console.log(`mean error ${solved.meanErrorPx.toFixed(3)} px`);
 console.log(`max error ${solved.maxErrorPx.toFixed(3)} px`);
+console.log('pair\tmodel\terror_px');
+pairs.forEach((pair, index) => {
+  console.log(`${index}\t${pair.label}\t${solved.errorsPx[index].toFixed(3)}`);
+});
 console.log('name\trole\tx\ty\tz\tpx\tpy');
 for (const point of points) {
   const hit = project(solved.camera, point.at, image.width, image.height);
@@ -43,7 +52,7 @@ for (const point of points) {
   console.log(`${point.name}\t${point.role}\t${x.toFixed(2)}\t${y.toFixed(2)}\t${z.toFixed(2)}\t${pixel}`);
 }
 
-function parsePairs(value: unknown, named: ReturnType<typeof keyPoints>): Pair[] {
+function parsePairs(value: unknown, named: ReturnType<typeof keyPoints>): (Pair & { label: string })[] {
   if (!Array.isArray(value)) throw new Error('points.json must be a list');
   return value.map((item, index) => {
     if (!item || typeof item !== 'object') throw new Error(`points[${index}] is not an object`);
@@ -57,13 +66,22 @@ function parsePairs(value: unknown, named: ReturnType<typeof keyPoints>): Pair[]
     else if (Array.isArray(row.model) && row.model.length === 3) {
       model = [Number(row.model[0]), Number(row.model[1]), Number(row.model[2])];
     } else throw new Error(`points[${index}].model must be a name or three numbers`);
-    return { model: lookupPoint(named, model), photo: [px, py] };
+    const at = lookupPoint(named, model);
+    const label = typeof model === 'string' ? model : at.map((value) => value.toFixed(2)).join(',');
+    return { model: at, photo: [px, py], label };
   });
 }
 
 function flag(name: string): string {
+  const value = optionalFlag(name);
+  if (value === undefined) throw new Error(`Missing ${name}`);
+  return value;
+}
+
+function optionalFlag(name: string): string | undefined {
   const index = process.argv.indexOf(name);
-  const value = index === -1 ? undefined : process.argv[index + 1];
+  if (index === -1) return undefined;
+  const value = process.argv[index + 1];
   if (!value || value.startsWith('--')) throw new Error(`Missing ${name}`);
   return value;
 }

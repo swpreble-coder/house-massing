@@ -256,7 +256,7 @@ export function renderPreview(
   }
 
   const center = centroid(parsed.vertices);
-  const back = view === 'top' ? ([0, 1, 0] as Vec3) : normalize(view === 'front' ? [0.72, 0.48, -1] : [0.72, 0.48, 1]);
+  const back = view === 'top' ? ([0, 1, 0] as Vec3) : normalize(view === 'front' ? [0.72, 0.48, 1] : [0.72, 0.48, -1]);
   const right = view === 'top' ? ([-1, 0, 0] as Vec3) : normalize(cross([0, 1, 0], back));
   const up = view === 'top' ? ([0, 0, 1] as Vec3) : cross(back, right);
 

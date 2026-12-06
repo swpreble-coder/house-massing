@@ -57,7 +57,7 @@ A corner name is the part, the role, and an index:
 
 ```sh
 npm run keypoints -- --house samples/house_95x79.json
-npm run match -- --house samples/house_95x79.json --photo photo.png --points points.json --out overlay.png
+npm run match -- --house samples/house_95x79.json --photo photo.png --points points.json --out overlay.png --fov 40
 ```
 
 `points.json` is a list. `model` is a corner name, or `[x, y, z]` in feet in the export frame. `photo` is `[px, py]` with y downward.
@@ -69,4 +69,4 @@ npm run match -- --house samples/house_95x79.json --photo photo.png --points poi
 ]
 ```
 
-The match command prints the camera, the mean error in pixels, and every corner with its pixel.
+`--fov` locks the vertical field of view in degrees. The match command prints the camera, the mean error, each pair's error in pixels, and every corner with its pixel.

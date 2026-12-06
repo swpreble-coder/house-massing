@@ -88,6 +88,36 @@ interface Rect {
 
 type Axis = 'x' | 'z';
 
+export function planSurfaceHeight(part: PlanPartSpec, x: number, z: number): number | null {
+  if (part.roof.length === 0) return null;
+  const roof = rectOf(part.roof);
+  if (x < roof.x0 - 1e-6 || x > roof.x1 + 1e-6 || z < roof.z0 - 1e-6 || z > roof.z1 + 1e-6) return null;
+  if (part.kind === 'apex') return part.eaveHeight;
+  if (part.kind === 'shed') {
+    const shed = shedHeights(part);
+    const span = roof.z1 - roof.z0;
+    if (!(Math.abs(span) > 1e-8)) return shed.lowHeight;
+    return shed.lowHeight + ((z - roof.z0) / span) * (shed.highHeight - shed.lowHeight);
+  }
+  const axis: Axis = Math.abs(part.ridge[1][0] - part.ridge[0][0]) >= Math.abs(part.ridge[1][1] - part.ridge[0][1]) ? 'x' : 'z';
+  const v0 = axis === 'z' ? roof.z0 : roof.x0;
+  const v1 = axis === 'z' ? roof.z1 : roof.x1;
+  const u = axis === 'z' ? x : z;
+  const v = axis === 'z' ? z : x;
+  const uRidge = axis === 'z' ? (part.ridge[0][0] + part.ridge[1][0]) / 2 : (part.ridge[0][1] + part.ridge[1][1]) / 2;
+  const ridgeV = part.ridge.map((point) => (axis === 'z' ? point[1] : point[0]));
+  const gableLow = part.gable === 'low' || part.gable === 'both';
+  const gableHigh = part.gable === 'high' || part.gable === 'both';
+  const vA = gableLow ? v0 : Math.min(...ridgeV);
+  const vB = gableHigh ? v1 : Math.max(...ridgeV);
+  const rise = part.pitch / 12;
+  const side = Math.abs(u - uRidge);
+  let end = 0;
+  if (!gableLow && v < vA) end = vA - v;
+  if (!gableHigh && v > vB) end = v - vB;
+  return part.ridgeHeight - Math.max(side, end) * rise;
+}
+
 export function buildPlanPart(part: PlanPartSpec, shiftX: number, shiftZ: number): PlanMesh {
   const mesh = new Mesh(`wing_${slug(part.name)}`);
   const shifted = shiftPart(shedHeights(part), shiftX, shiftZ);

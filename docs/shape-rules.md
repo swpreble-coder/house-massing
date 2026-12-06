@@ -187,6 +187,24 @@ Proposed 2026-12-05, from Scott's feedback. Awaiting confirmation.
 
 A deck's outline can be any simple polygon, not just a rectangle, so an angled or octagonal bump is one outline. Posts sit under the corners and along the edges, about 8 ft apart. A rectangular deck is a four-corner outline.
 
+## Patio grade
+
+Confirmed 2026-12-06 by Scott.
+
+Heights are measured from patio grade. Y = 0 is the patio level, not the finished floor. Wall height, eave height, ridge height, and a chimney crown are feet above that grade.
+
+## Rear slope below the front walls
+
+Confirmed 2026-12-06 by Scott.
+
+A main block can keep tall front walls and let the rear roof continue at the same pitch down to a lower eave. The wall polygon stops with the tall walls. The roof polygon may run past that wall, so the rear overhang is longer than the side overhang. On this house the rear roof edge is near plan y 21.6, about 4 ft farther back than the old eave, and the eave there is about 16 ft. A dormer face on that slope sits on the new rear eave line.
+
+## One-story hip in a gap
+
+Confirmed 2026-12-06 by Scott.
+
+A short hip may sit between a taller block and a bay. Its eave is its own height. When the photos do not show the ridge, the pitch is an estimate and the sample says so. The hip stays off the bay and off the taller block. On this house that part is `left_small_1story_hip`.
+
 ## Later
 
 Not a rule. More complex roofs (intersecting wings, valleys, dormers) may need refining later.

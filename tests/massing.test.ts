@@ -28,6 +28,7 @@ import {
   type StairSpec,
   type WingSpec,
 } from '../src/geometry/massing';
+import { planSurfaceHeight } from '../src/geometry/planPart';
 import { parseObj, type ParsedFace, type ParsedObj } from '../src/geometry/parseObj';
 
 function wing(over: Partial<WingSpec> = {}): WingSpec {
@@ -508,7 +509,7 @@ describe('95 x 79 walls and roofs', () => {
 
   it('fits the traced roof and the wall inset on the ground', () => {
     expect(spec.wings).toEqual([]);
-    expect(spec.chimneys).toEqual([]);
+    expect(spec.chimneys.map((chimney) => chimney.name)).toEqual(['main', 'small']);
     expect(spec.decks).toEqual([]);
     expect(spec.stairs).toEqual([]);
 
@@ -518,7 +519,7 @@ describe('95 x 79 walls and roofs', () => {
 
     expect(badIndices(parsed)).toBe(0);
     expect(unresolvedMaterials(parsed, mtl)).toEqual([]);
-    expect([...parsed.materials].sort()).toEqual([ROOF_MATERIAL, WALLS_MATERIAL]);
+    expect([...parsed.materials].sort()).toEqual([CHIMNEY_MATERIAL, ROOF_MATERIAL, WALLS_MATERIAL]);
     expect(parsed.objects).toContain('roof_rear_porch_metal');
     expect(parsed.objects).not.toContain('wing_rear_porch_metal');
 
@@ -532,6 +533,14 @@ describe('95 x 79 walls and roofs', () => {
     expect(walls.min[0]).toBeCloseTo(-walls.max[0], 2);
     expect(walls.min[2]).toBeCloseTo(-walls.max[2], 2);
 
+    const all = meshBounds(parsed.vertices);
+    expect(all.min[1]).toBeCloseTo(0, 3);
+    expect(all.max[0] / CM_PER_FOOT).toBeCloseTo(47.5, 1);
+    expect(all.min[0] / CM_PER_FOOT).toBeCloseTo(-47.5, 1);
+    expect(all.max[2] / CM_PER_FOOT).toBeCloseTo(39.6, 1);
+    expect(all.min[2] / CM_PER_FOOT).toBeCloseTo(-39.6, 1);
+    expect(all.max[1] / CM_PER_FOOT).toBeCloseTo(41.5, 1);
+
     const roofVerts = parsed.faces
       .filter((face) => face.material === ROOF_MATERIAL)
       .flatMap((face) => face.verts.map((index) => parsed.vertices[index]));
@@ -543,16 +552,43 @@ describe('95 x 79 walls and roofs', () => {
     const bay = spec.parts?.find((item) => item.name === 'left_bay_polygon');
     const main = spec.parts?.find((item) => item.name === 'main_2story');
     const small = spec.parts?.find((item) => item.name === 'left_small_hip');
-    expect(bay && main && small).toBeTruthy();
-    if (bay && main && small) {
+    const gap = spec.parts?.find((item) => item.name === 'left_small_1story_hip');
+    const dormer = spec.parts?.find((item) => item.name === 'dormer_left');
+    expect(bay && main && small && gap && dormer).toBeTruthy();
+    if (bay && main && small && gap && dormer) {
       const bayX = bay.roof.reduce((sum, point) => sum + point[0], 0) / bay.roof.length;
       const mainX = main.roof.reduce((sum, point) => sum + point[0], 0) / main.roof.length;
       expect(bayX).toBeGreaterThan(mainX);
       expect(Math.max(...bay.roof.map((point) => point[1]))).toBeLessThan(Math.max(...main.roof.map((point) => point[1])));
-      const xs = small.roof.map((point) => point[0]);
-      const ys = small.roof.map((point) => point[1]);
-      expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(11, 4);
-      expect(Math.max(...ys) - Math.min(...ys)).toBeCloseTo(11 + 11 / 12, 4);
+      expect(main.wallHeight).toBe(20);
+      expect(main.pitch).toBe(11);
+      expect(main.ridgeHeight).toBe(37.5);
+      expect(Math.min(...main.roof.map((point) => point[1]))).toBeCloseTo(21.6, 2);
+      const rear = planSurfaceHeight(main, 40.5, 21.6);
+      expect(rear).toBeCloseTo(37.5 - (45.14 - 21.6) * (11 / 12), 2);
+      expect(rear ?? 0).toBeGreaterThan(15.5);
+      expect(rear ?? 0).toBeLessThan(16.5);
+      expect(Math.min(...main.wall.map((point) => point[1]))).toBeGreaterThan(21.6);
+      expect(Math.min(...dormer.roof.map((point) => point[1]))).toBeCloseTo(21.6, 2);
+      expect(Math.min(...dormer.wall.map((point) => point[1]))).toBeCloseTo(22.6, 2);
+      expect(dormer.ridgeHeight).toBe(24);
+      const dormerWidth = Math.max(...dormer.roof.map((point) => point[0])) - Math.min(...dormer.roof.map((point) => point[0]));
+      expect(dormerWidth).toBeCloseTo(8.4, 2);
+      expect(gap.pitch).toBe(10);
+      expect(planSurfaceHeight(gap, 72.5, 29.35)).toBeCloseTo(10, 2);
+      expect(Math.max(...gap.roof.map((point) => point[0]))).toBeLessThanOrEqual(Math.min(...bay.roof.map((point) => point[0])) + 0.2);
+      expect(Math.max(...gap.roof.map((point) => point[1]))).toBeLessThan(Math.min(...small.roof.map((point) => point[1])));
+      const raw = JSON.parse(readFileSync('samples/house_95x79.json', 'utf8')) as { parts: { name: string; note?: string }[] };
+      expect(raw.parts.find((item) => item.name === 'left_small_1story_hip')?.note ?? '').toMatch(/estimate/i);
+    }
+
+    for (const [name, crown] of [['chimney_main', 41.5], ['chimney_small', 34.5]] as const) {
+      const ys = parsed.faces
+        .filter((face) => face.object === name)
+        .flatMap((face) => face.verts.map((index) => parsed.vertices[index][1] / CM_PER_FOOT));
+      expect(ys.length).toBeGreaterThan(0);
+      expect(Math.min(...ys)).toBeCloseTo(0, 3);
+      expect(Math.max(...ys)).toBeCloseTo(crown, 2);
     }
   });
 

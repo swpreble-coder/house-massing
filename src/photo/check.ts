@@ -114,22 +114,27 @@ export function project(camera: Camera, point: Vec3, width: number, height: numb
   return [width / 2 + (fy * x) / z, height / 2 - (fy * y) / z];
 }
 
-export function solveCamera(pairs: readonly Pair[], width: number, height: number): Solved {
+export function solveCamera(pairs: readonly Pair[], width: number, height: number, fovY?: number): Solved {
   if (pairs.length < 5) throw new Error('Need 5 or more point pairs');
   const seeds: Camera[] = [];
   if (pairs.length >= 6) {
     const dlt = dltSeed(pairs, height);
-    if (dlt) seeds.push(dlt);
+    if (dlt) seeds.push(lockFov(dlt, fovY));
   }
-  seeds.push(...gridSeeds(pairs));
+  seeds.push(...gridSeeds(pairs, fovY));
   let best: Solved | null = null;
   for (const seed of seeds) {
-    const solved = refine(seed, pairs, width, height);
+    const solved = refine(lockFov(seed, fovY), pairs, width, height, fovY);
     if (!best || solved.meanErrorPx < best.meanErrorPx) best = solved;
     if (best.meanErrorPx < 0.05) break;
   }
   if (!best) throw new Error('The camera did not solve');
   return best;
+}
+
+function lockFov(camera: Camera, fovY: number | undefined): Camera {
+  if (fovY === undefined) return camera;
+  return { ...camera, fovY };
 }
 
 export function heightAt(
@@ -447,7 +452,7 @@ function dltSeed(pairs: readonly Pair[], height: number): Camera | null {
   return lookAt(eye, target, fovGuess(eye, target, pairs, height));
 }
 
-function gridSeeds(pairs: readonly Pair[]): Camera[] {
+function gridSeeds(pairs: readonly Pair[], fovY?: number): Camera[] {
   const models = pairs.map((pair) => pair.model);
   const center = centroid(models);
   let radius = 0;
@@ -471,7 +476,7 @@ function gridSeeds(pairs: readonly Pair[]): Camera[] {
       center[1] + heading[1] * radius * 1.1,
       center[2] + heading[2] * radius * 1.8,
     ];
-    for (const fovY of [32, 48, 68]) seeds.push(lookAt(eye, center, fovY));
+    for (const fov of fovY === undefined ? [32, 48, 68] : [fovY]) seeds.push(lookAt(eye, center, fov));
   }
   return seeds;
 }
@@ -493,7 +498,7 @@ function fovGuess(eye: Vec3, target: Vec3, pairs: readonly Pair[], height: numbe
   return samples[Math.floor(samples.length / 2)];
 }
 
-function refine(seed: Camera, pairs: readonly Pair[], width: number, height: number): Solved {
+function refine(seed: Camera, pairs: readonly Pair[], width: number, height: number, fovY?: number): Solved {
   let params = pack(seed);
   let lambda = 1e-2;
   let residual = pixelResiduals(params, pairs, width, height);
@@ -501,12 +506,13 @@ function refine(seed: Camera, pairs: readonly Pair[], width: number, height: num
   for (let iteration = 0; iteration < 25; iteration++) {
     if (Math.sqrt(score / residual.length) < 1e-4) break;
     const jacobian = numericJacobian(params, residual, pairs, width, height);
+    if (fovY !== undefined) for (const row of jacobian) row[6] = 0;
     const step = levenbergStep(jacobian, residual, lambda);
     if (!step) {
       lambda *= 10;
       continue;
     }
-    const trial = unpack(params.map((value, index) => value + step[index]));
+    const trial = lockFov(unpack(params.map((value, index) => value + step[index])), fovY);
     const nextResidual = pixelResiduals(pack(trial), pairs, width, height);
     const nextScore = sumSquares(nextResidual);
     if (nextScore < score) {
@@ -518,7 +524,7 @@ function refine(seed: Camera, pairs: readonly Pair[], width: number, height: num
       lambda = Math.min(1e6, lambda * 8);
     }
   }
-  return scoreOf(unpack(params), pairs, width, height);
+  return scoreOf(lockFov(unpack(params), fovY), pairs, width, height);
 }
 
 function pixelResiduals(params: number[], pairs: readonly Pair[], width: number, height: number): number[] {

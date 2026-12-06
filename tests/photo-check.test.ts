@@ -64,9 +64,12 @@ describe('key points', () => {
     expect(names).toContain('front_middle_gable.peak.low');
     expect(names).toContain('front_middle_gable.peak.high');
     expect(names).toContain('left_bay_polygon.peak');
+    expect(names).toContain('dormer_left.peak.low');
+    expect(names).toContain('dormer_right.peak.low');
+    expect(names).toContain('dormer_left.eave.0');
     expect(of('rear_porch_metal').some((point) => point.role === 'eave')).toBe(true);
     expect(of('rear_porch_metal').some((point) => point.role === 'wall')).toBe(false);
-    expect(points).toHaveLength(101);
+    expect(points).toHaveLength(133);
     const mesh = buildMassing(spec);
     const onRoof = points.filter((point) => point.role === 'eave' || point.role === 'ridge' || point.role === 'peak');
     for (const point of onRoof) expect(nearMesh(point.at, mesh.vertices, 0.05)).toBe(true);
@@ -109,6 +112,8 @@ describe('camera match', () => {
     }
     expect(dist(solved.camera.eye, truth.eye)).toBeLessThan(0.25);
     expect(Math.abs(solved.camera.fovY - truth.fovY)).toBeLessThan(0.25);
+    const locked = solveCamera(pairs.slice(0, 6), width, height, 50);
+    expect(locked.camera.fovY).toBeCloseTo(50, 5);
   });
 
   it('uses the same pixels as a three.js camera', () => {
