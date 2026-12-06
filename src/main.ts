@@ -28,11 +28,13 @@ import {
   toMassingObj,
   wallFootprint,
   type DeckEdge,
+  type MassingMesh,
   type MassingSpec,
   type PlanPoint,
   type PostKind,
   type WingSpec,
 } from './geometry/massing';
+import { type OpeningLimit, type PlanOpening, type PlanWallSide } from './geometry/planPart';
 import { formatFeet, type BoxDimensions } from './measure/scale';
 import { mountCheck } from './checkView';
 import { mountPhotos, type TraceUpdate, type TracedOpening } from './photos';
@@ -61,6 +63,8 @@ const postSizeInput = required<HTMLInputElement>('post-size');
 const spacingInput = required<HTMLInputElement>('spacing');
 const roofReadout = required<HTMLParagraphElement>('roof-readout');
 const openingList = required<HTMLDivElement>('opening-list');
+const planOpeningList = required<HTMLDivElement>('plan-opening-list');
+const planPartSelect = required<HTMLSelectElement>('plan-part');
 const partList = required<HTMLDivElement>('part-list');
 const exportNote = required<HTMLParagraphElement>('export-note');
 const formError = required<HTMLParagraphElement>('form-error');
@@ -84,6 +88,7 @@ const CARDINAL_EDGE: Record<DeckEdge, number> = { front: 0, right: 1, back: 2, l
 const preview = mountPreview(required<HTMLDivElement>('viewport'));
 const photoCheck = mountCheck(preview);
 let lockedSpec: ReturnType<typeof parseMassing> | null = null;
+let planPartName = 'main_2story';
 const inputs = { width: widthInput, depth: depthInput, height: heightInput };
 const traced: BoxDimensions = {};
 let tracedRidge: number | undefined;
@@ -401,7 +406,7 @@ function showFields(kind: PartKind) {
     ['pitch-field', wing],
     ['ridge-field', wing],
     ['overhang-field', wing],
-    ['openings', wing],
+    ['openings', wing && lockedSpec === null],
     ['rise-field', chimney],
     ['floor-field', deck],
     ['post-kind-field', deck],
@@ -417,6 +422,7 @@ function showFields(kind: PartKind) {
     ['stair-rail-field', stair],
   ];
   for (const [id, on] of fields) required<HTMLElement>(id).hidden = !on;
+  required<HTMLElement>('plan-openings').hidden = lockedSpec === null;
 }
 
 function loadForm() {
@@ -550,7 +556,7 @@ function refresh() {
   if (lockedSpec) {
     viewCaption.textContent = 'samples/house_95x79.json';
     lock.hidden = false;
-    lock.textContent = 'Showing samples/house_95x79.json. The fields on the left are not this house.';
+    lock.textContent = 'Showing samples/house_95x79.json. The size fields on the left are not this house. The windows and doors in that column are.';
   } else {
     lock.hidden = true;
   }
@@ -590,6 +596,7 @@ function refresh() {
       roofReadout.textContent = `Rise ${formatNumber(flight.rise)} ft, tread ${formatNumber(flight.tread)} ft, ${formatNumber(flight.width)} ft wide.`;
     }
   }
+  if (lockedSpec) markPlanOpenings(mesh);
   preview.setMassing(spec);
   photoCheck.setSpec(spec);
 }
@@ -602,6 +609,161 @@ function markOpenings(wing: WingModel) {
     const opening = house.openings[wing.openings.indexOf(row)];
     warn.hidden = openingFits(house, opening);
   }
+}
+
+const PLAN_WALLS: readonly PlanWallSide[] = ['front', 'rear', 'left', 'right'];
+const PLAN_TYPES: readonly [PlanOpening['type'], string][] = [
+  ['window', 'Window'],
+  ['door', 'Door'],
+  ['garage_door', 'Garage door'],
+];
+
+function planParts() {
+  return (lockedSpec?.parts ?? []).filter((part) => part.wall.length > 0);
+}
+
+function selectedPlanPart() {
+  const parts = planParts();
+  return parts.find((part) => part.name === planPartName) ?? parts[0];
+}
+
+function fillPlanParts() {
+  planPartSelect.replaceChildren();
+  for (const part of planParts()) {
+    const option = document.createElement('option');
+    option.value = part.name;
+    option.textContent = part.name;
+    planPartSelect.append(option);
+  }
+  if ([...planPartSelect.options].some((option) => option.value === 'main_2story')) planPartSelect.value = 'main_2story';
+  planPartName = planPartSelect.value;
+}
+
+function openingWarning(wall: string, limits: readonly OpeningLimit[]): string {
+  const sentence = (limit: OpeningLimit) => {
+    if (limit === 'left edge') return `Crosses the left edge of the ${wall} wall.`;
+    if (limit === 'right edge') return `Crosses the right edge of the ${wall} wall.`;
+    if (limit === 'below grade') return 'Sits below patio grade.';
+    if (limit === 'above the eave') return 'Rises above the eave.';
+    if (limit === 'no wall') return 'This part has no wall.';
+    return 'Width and height must be greater than zero.';
+  };
+  return `Left out. ${limits.map(sentence).join(' ')}`;
+}
+
+function markPlanOpenings(mesh: MassingMesh) {
+  const part = selectedPlanPart();
+  if (!part) return;
+  const openings = part.openings ?? [];
+  for (const warn of planOpeningList.querySelectorAll<HTMLElement>('[data-index]')) {
+    const opening = openings[Number(warn.dataset.index)];
+    const issue = mesh.partIssues.find((item) => item.opening === opening);
+    warn.hidden = !issue;
+    warn.textContent = issue ? openingWarning(opening.wall, issue.limits) : '';
+  }
+}
+
+function renderPlanOpenings() {
+  planOpeningList.replaceChildren();
+  const part = selectedPlanPart();
+  if (!part) return;
+  const openings = part.openings ?? [];
+  openings.forEach((opening, index) => {
+    const card = document.createElement('fieldset');
+    card.className = 'opening';
+    const legendEl = document.createElement('legend');
+    const title = PLAN_TYPES.find((item) => item[0] === opening.type)?.[1] ?? 'Opening';
+    legendEl.textContent = `${title} on the ${opening.wall}`;
+    card.append(legendEl);
+
+    const head = document.createElement('div');
+    head.className = 'opening-head';
+    const type = document.createElement('select');
+    type.setAttribute('aria-label', 'Type');
+    for (const [value, label] of PLAN_TYPES) {
+      const option = document.createElement('option');
+      option.value = value;
+      option.textContent = label;
+      type.append(option);
+    }
+    type.value = opening.type;
+    const wall = document.createElement('select');
+    wall.setAttribute('aria-label', 'Wall');
+    for (const value of PLAN_WALLS) {
+      const option = document.createElement('option');
+      option.value = value;
+      option.textContent = value[0].toUpperCase() + value.slice(1);
+      wall.append(option);
+    }
+    wall.value = opening.wall;
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'opening-remove';
+    remove.textContent = 'Remove';
+    head.append(type, wall, remove);
+
+    const grid = document.createElement('div');
+    grid.className = 'opening-grid';
+    const fields: [keyof Pick<PlanOpening, 'width' | 'height' | 'offset' | 'sill'>, string][] = [
+      ['width', 'Width'],
+      ['height', 'Height'],
+      ['offset', 'From left'],
+      ['sill', 'Sill'],
+    ];
+    for (const [key, label] of fields) {
+      const wrap = document.createElement('label');
+      wrap.textContent = label;
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.step = 'any';
+      input.value = formatFeet(opening[key]);
+      input.setAttribute('aria-label', label);
+      wrap.append(input);
+      grid.append(wrap);
+      input.addEventListener('input', () => {
+        const value = Number(input.value);
+        if (!Number.isFinite(value)) return;
+        opening[key] = value;
+        refresh();
+      });
+    }
+    const warn = document.createElement('p');
+    warn.className = 'opening-warn';
+    warn.dataset.index = String(index);
+    warn.hidden = true;
+    card.append(head, grid, warn);
+    planOpeningList.append(card);
+
+    type.addEventListener('change', () => {
+      const next = PLAN_TYPES.find((item) => item[0] === type.value);
+      if (!next) return;
+      opening.type = next[0];
+      legendEl.textContent = `${next[1]} on the ${opening.wall}`;
+      refresh();
+    });
+    wall.addEventListener('change', () => {
+      const next = PLAN_WALLS.find((value) => value === wall.value);
+      if (!next) return;
+      opening.wall = next;
+      const title = PLAN_TYPES.find((item) => item[0] === opening.type)?.[1] ?? 'Opening';
+      legendEl.textContent = `${title} on the ${opening.wall}`;
+      refresh();
+    });
+    remove.addEventListener('click', () => {
+      part.openings?.splice(index, 1);
+      renderPlanOpenings();
+      refresh();
+    });
+  });
+}
+
+function addPlanOpening(opening: PlanOpening) {
+  const part = selectedPlanPart();
+  if (!part) return;
+  part.openings = part.openings ?? [];
+  part.openings.push(opening);
+  renderPlanOpenings();
+  refresh();
 }
 
 function download(filename: string, contents: string) {
@@ -872,6 +1034,20 @@ headingSelect.addEventListener('change', refresh);
 stairRailInput.addEventListener('change', refresh);
 for (const input of Object.values(railInputs)) input.addEventListener('change', refresh);
 
+planPartSelect.addEventListener('change', () => {
+  planPartName = planPartSelect.value;
+  renderPlanOpenings();
+  refresh();
+});
+required<HTMLButtonElement>('add-plan-window').addEventListener('click', () => {
+  addPlanOpening({ type: 'window', wall: 'front', offset: 2, sill: 3, width: 3, height: 4 });
+});
+required<HTMLButtonElement>('add-plan-door').addEventListener('click', () => {
+  addPlanOpening({ type: 'door', wall: 'front', offset: 2, sill: 0, width: 3, height: 7 });
+});
+required<HTMLButtonElement>('add-plan-garage').addEventListener('click', () => {
+  addPlanOpening({ type: 'garage_door', wall: 'front', offset: 2, sill: 0, width: 8, height: 8 });
+});
 required<HTMLButtonElement>('add-window').addEventListener('click', () => {
   if (selection.kind !== 'wing') select('wing', wings[0].id);
   rows.push({
@@ -1082,6 +1258,8 @@ async function boot() {
   if (new URLSearchParams(location.search).get('house') === '95') {
     const loaded = await import('../samples/house_95x79.json');
     lockedSpec = parseMassing(loaded.default);
+    fillPlanParts();
+    renderPlanOpenings();
   }
   loadForm();
   renderOpenings();

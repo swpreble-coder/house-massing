@@ -177,7 +177,8 @@ button:disabled {
   flex: 1;
 }
 
-#openings {
+#openings,
+#plan-openings {
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -212,6 +213,9 @@ button:disabled {
 .opening-actions button,
 #add-window,
 #add-door,
+#add-plan-window,
+#add-plan-door,
+#add-plan-garage,
 .part-select {
   background: #fff;
   color: #1c1b19;
@@ -221,6 +225,9 @@ button:disabled {
 
 #add-window,
 #add-door,
+#add-plan-window,
+#add-plan-door,
+#add-plan-garage,
 #add-wing,
 #add-chimney,
 #add-deck,
