@@ -22,6 +22,7 @@ import {
   buildMassing,
   isPlainHouse,
   meshBounds,
+  parseMassing,
   rectOutline,
   toMassingMtl,
   toMassingObj,
@@ -33,6 +34,7 @@ import {
   type WingSpec,
 } from './geometry/massing';
 import { formatFeet, type BoxDimensions } from './measure/scale';
+import { mountCheck } from './checkView';
 import { mountPhotos, type TraceUpdate, type TracedOpening } from './photos';
 import { mountPreview } from './preview';
 
@@ -80,6 +82,8 @@ const stairRailInput = required<HTMLInputElement>('stair-rail');
 const CARDINAL_EDGE: Record<DeckEdge, number> = { front: 0, right: 1, back: 2, left: 3 };
 
 const preview = mountPreview(required<HTMLDivElement>('viewport'));
+const photoCheck = mountCheck(preview);
+let lockedSpec: ReturnType<typeof parseMassing> | null = null;
 const inputs = { width: widthInput, depth: depthInput, height: heightInput };
 const traced: BoxDimensions = {};
 let tracedRidge: number | undefined;
@@ -504,7 +508,7 @@ function refresh() {
     pitchInput.disabled = roofSelect.value === 'flat';
     ridgeSelect.disabled = roofSelect.value === 'flat' || roofSelect.value === 'hip';
   }
-  const error = pullForm();
+  const error = lockedSpec ? null : pullForm();
   renderParts();
   if (error) {
     formError.hidden = false;
@@ -513,7 +517,7 @@ function refresh() {
     return;
   }
 
-  const spec = massingFromModels();
+  const spec = lockedSpec ?? massingFromModels();
   let mesh;
   try {
     mesh = buildMassing(spec);
@@ -542,7 +546,13 @@ function refresh() {
     exportNote.textContent = `Wall footprint ${formatNumber(foot.width)} × ${formatNumber(foot.depth)} ft. OBJ overall ${formatNumber(sizeX)} × ${formatNumber(sizeY)} × ${formatNumber(sizeZ)} cm (width × height × depth), Y-up.`;
   }
 
-  if (selection.kind === 'wing') {
+  if (lockedSpec) {
+    viewCaption.textContent = 'samples/house_95x79.json';
+    roofReadout.textContent = 'The fields on the left are not this house.';
+    const lock = required<HTMLParagraphElement>('house-lock');
+    lock.hidden = false;
+    lock.textContent = 'Showing samples/house_95x79.json. The fields on the left are not this house.';
+  } else if (selection.kind === 'wing') {
     const wing = selectedWing();
     const house = asHouse(wing);
     const roofName = wing.roof === 'flat' ? 'flat roof' : `${formatNumber(wing.pitch)}/12 ${wing.roof}`;
@@ -568,6 +578,7 @@ function refresh() {
     roofReadout.textContent = `Rise ${formatNumber(flight.rise)} ft, tread ${formatNumber(flight.tread)} ft, ${formatNumber(flight.width)} ft wide.`;
   }
   preview.setMassing(spec);
+  photoCheck.setSpec(spec);
 }
 
 function markOpenings(wing: WingModel) {
@@ -1041,8 +1052,8 @@ function renderOutline() {
 }
 
 exportButton.addEventListener('click', () => {
-  if (pullForm()) return;
-  const spec = massingFromModels();
+  if (!lockedSpec && pullForm()) return;
+  const spec = lockedSpec ?? massingFromModels();
   try {
     buildMassing(spec);
   } catch {
@@ -1053,6 +1064,18 @@ exportButton.addEventListener('click', () => {
 });
 
 const photos = mountPhotos(applyTrace);
-loadForm();
-renderOpenings();
-refresh();
+
+async function boot() {
+  if (new URLSearchParams(location.search).get('house') === '95') {
+    const loaded = await import('../samples/house_95x79.json');
+    lockedSpec = parseMassing(loaded.default);
+  }
+  loadForm();
+  renderOpenings();
+  refresh();
+}
+
+boot().catch((error: unknown) => {
+  formError.hidden = false;
+  formError.textContent = error instanceof Error ? error.message : 'The house file did not load.';
+});

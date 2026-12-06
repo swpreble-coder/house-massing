@@ -40,3 +40,33 @@ npm run preview
 `samples/house_85x57_multiwing.obj` is a typed starting model for an 85 ft by 57 ft house with four wings, a chimney, decks, and stairs. The numbers are in `samples/house_85x57_multiwing.json`. `npm run samples` writes the OBJ again. Previews of that file, including a top view, are in `samples/previews/`.
 
 `samples/house_95x79.obj` is a 95 ft by 79 ft house, walls and roofs only. The numbers are in `samples/house_95x79.json`. Spec X points left and spec Y points to the front. The rear porch is a shed with no walls. Previews are in `samples/previews/`.
+
+## Check a photo
+
+Open the page with `?house=95` to preview `samples/house_95x79.json`. Load a photo on the view. It stays in this browser and is not uploaded. `photos/`, `*.jpg`, `*.jpeg`, and `*.heic` are gitignored.
+
+**Model point** snaps to a corner. **Photo point** marks that corner on the photo. Five pairs enable **Solve**, which fits the camera and shows the mean error in pixels. The sliders nudge eye X, Y, Z, yaw, pitch, roll, and FOV. **Height** reports the height a photo click implies on the vertical line through the selected corner, and the pitch when the last two clicks are a peak and an eave of one part. **Synthetic photo** renders the model from a known camera and solves that picture. **Orbit** returns to the free view.
+
+A corner name is the part, the role, and an index:
+
+- `main_2story.eave.0` is a roof corner, at the roof surface
+- `main_2story.wall.0` is a wall corner, at the wall height
+- `main_2story.ridge.0` is a ridge end
+- `left_wing_front_gable.peak.high` is a gable peak (`peak.low` is the other end)
+- `left_bay_polygon.peak` is an apex
+
+```sh
+npm run keypoints -- --house samples/house_95x79.json
+npm run match -- --house samples/house_95x79.json --photo photo.png --points points.json --out overlay.png
+```
+
+`points.json` is a list. `model` is a corner name, or `[x, y, z]` in feet in the export frame. `photo` is `[px, py]` with y downward.
+
+```json
+[
+  { "model": "main_2story.eave.0", "photo": [180, 410] },
+  { "model": [1.2, 20, -8.4], "photo": [460, 390] }
+]
+```
+
+The match command prints the camera, the mean error in pixels, and every corner with its pixel.
