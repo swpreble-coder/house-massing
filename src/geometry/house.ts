@@ -59,6 +59,7 @@ export interface HouseSpec {
   ridge: RidgeAxis;
   overhang: number;
   openings: readonly OpeningSpec[];
+  walls?: boolean;
 }
 
 export interface HouseFace {
@@ -342,6 +343,14 @@ export function buildHouse(spec: HouseSpec): HouseMesh {
   if (spec.overhang > 0 && spec.height - ROOF_THICKNESS_FT <= 0) {
     throw new Error('Wall height is shorter than the roof thickness');
   }
+  if (spec.walls === false) {
+    if (!(spec.overhang > 0)) throw new Error('A roof without walls needs an overhang');
+    if (spec.openings.length > 0) throw new Error('A roof without walls has no openings');
+    const sloped = spec.roof !== 'flat' && spec.pitch > 0;
+    if (sloped && spec.roof !== 'shed') {
+      throw new Error('A roof without walls is a shed or a flat lid');
+    }
+  }
 
   const ridge = effectiveRidge(spec);
   const shell = ridge === 'z' ? buildRidgeAlongZ(spec) : swapAxes(buildRidgeAlongZ(swapSpec(spec)));
@@ -395,31 +404,46 @@ function buildRidgeAlongZ(spec: HouseSpec): Builder {
     return h + (w / 2 - Math.abs(x)) * p;
   };
   const soffitY = (x: number): number => roofY(x) - t;
+  const bare = spec.walls === false;
 
-  mesh.face(
-    [
-      [xw0, 0, zw0],
-      [xw1, 0, zw0],
-      [xw1, 0, zw1],
-      [xw0, 0, zw1],
-    ],
-    WALLS_MATERIAL,
-    [0, -1, 0],
-  );
+  if (!bare) {
+    mesh.face(
+      [
+        [xw0, 0, zw0],
+        [xw1, 0, zw0],
+        [xw1, 0, zw1],
+        [xw0, 0, zw1],
+      ],
+      WALLS_MATERIAL,
+      [0, -1, 0],
+    );
 
-  if (spec.roof === 'shed') {
-    addShedWalls(mesh, spec, soffitY);
-  } else if (spec.roof === 'gable' && p > 0) {
-    addGableWalls(mesh, xw0, xw1, zw0, zw1, h, t, roofY(0));
-  } else {
-    // Flat, and a hip: every wall top is level at the eave.
-    const top = h - t;
-    addLevelWall(mesh, xw0, xw1, zw0, zw1, top);
+    if (spec.roof === 'shed') {
+      addShedWalls(mesh, spec, soffitY);
+    } else if (spec.roof === 'gable' && p > 0) {
+      addGableWalls(mesh, xw0, xw1, zw0, zw1, h, t, roofY(0));
+    } else {
+      const top = h - t;
+      addLevelWall(mesh, xw0, xw1, zw0, zw1, top);
+    }
   }
 
   if (spec.roof === 'hip' && p > 0) addHipRoof(mesh, spec, roofY, soffitY);
   else if (spec.roof === 'gable' && p > 0) addGableRoof(mesh, spec, roofY, soffitY);
   else addShedOrFlatRoof(mesh, spec, roofY, soffitY);
+
+  if (bare) {
+    mesh.face(
+      [
+        [xw0, soffitY(xw0), zw0],
+        [xw1, soffitY(xw1), zw0],
+        [xw1, soffitY(xw1), zw1],
+        [xw0, soffitY(xw0), zw1],
+      ],
+      ROOF_MATERIAL,
+      [0, -1, 0],
+    );
+  }
 
   return mesh;
 }

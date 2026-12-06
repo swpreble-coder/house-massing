@@ -38,3 +38,5 @@ npm run preview
 `samples/house_30x100x12_gable.obj` is the same walls with a 6/12 gable along the depth, a 1 ft overhang, a front door, a front window, and a window on the right wall. Overall it is 32 ft × 19.5 ft × 102 ft.
 
 `samples/house_85x57_multiwing.obj` is a typed starting model for an 85 ft by 57 ft house with four wings, a chimney, decks, and stairs. The numbers are in `samples/house_85x57_multiwing.json`. `npm run samples` writes the OBJ again. Previews of that file, including a top view, are in `samples/previews/`.
+
+`samples/house_95x79.obj` is a 95 ft by 79 ft house, walls and roofs only. The numbers are in `samples/house_95x79.json`. Spec X points left and spec Y points to the front. The rear porch is a shed with no walls. Previews are in `samples/previews/`.
