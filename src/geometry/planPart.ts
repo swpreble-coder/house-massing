@@ -326,8 +326,7 @@ function addGableWedge(mesh: Mesh, axis: Axis, end: 'low' | 'high', wall: Rect, 
 function addShed(mesh: Mesh, part: PlanPartSpec): void {
   const roof = rectOf(part.roof);
   const wall = part.wall.length > 0 ? rectOf(part.wall) : null;
-  const span = roof.z1 - roof.z0;
-  const yAt = (z: number, drop = 0) => part.lowHeight + ((z - roof.z0) / span) * (part.highHeight - part.lowHeight) - drop;
+  const yAt = (z: number, drop = 0) => shedRoofY(part, z) - drop;
   const s = (x: number, z: number, drop = 0): Vec3 => [x, yAt(z, drop), z];
   mesh.setObject(`roof_${slug(part.name)}`);
   mesh.face([s(roof.x0, roof.z0), s(roof.x1, roof.z0), s(roof.x1, roof.z1), s(roof.x0, roof.z1)], ROOF_MATERIAL, [0, 1, 0]);
@@ -354,7 +353,7 @@ function addShed(mesh: Mesh, part: PlanPartSpec): void {
   if (!wall) return;
   mesh.setObject(`wing_${slug(part.name)}`);
   const g = (x: number, z: number): Vec3 => [x, 0, z];
-  const t = (x: number, z: number): Vec3 => [x, yAt(z, T) - 0.02, z];
+  const t = (x: number, z: number): Vec3 => [x, shedWallTop(part, z), z];
   mesh.face([g(wall.x0, wall.z0), g(wall.x1, wall.z0), g(wall.x1, wall.z1), g(wall.x0, wall.z1)], WALLS_MATERIAL, [0, -1, 0]);
   mesh.face([t(wall.x0, wall.z0), t(wall.x0, wall.z1), t(wall.x1, wall.z1), t(wall.x1, wall.z0)], WALLS_MATERIAL, [0, 1, 0]);
   mesh.face([g(wall.x0, wall.z0), t(wall.x0, wall.z0), t(wall.x0, wall.z1), g(wall.x0, wall.z1)], WALLS_MATERIAL, [-1, 0, 0]);
@@ -529,16 +528,16 @@ interface WallFrame {
 
 export function planOpeningLimits(part: PlanPartSpec, opening: PlanOpening): OpeningLimit[] {
   const limits: OpeningLimit[] = [];
-  if (!(opening.width > 0) || !(opening.height > 0)) limits.push('size');
-  if (part.wall.length === 0) {
-    limits.push('no wall');
-    return limits;
+  if (part.wall.length > 0) {
+    const frame = wallFrame(rectOf(part.wall), opening.wall);
+    if (opening.offset < -1e-6) limits.push('left edge');
+    if (opening.offset + opening.width > frame.length + 1e-6) limits.push('right edge');
   }
-  const frame = wallFrame(rectOf(part.wall), opening.wall);
-  if (opening.offset < -1e-6) limits.push('left edge');
-  if (opening.offset + opening.width > frame.length + 1e-6) limits.push('right edge');
   if (opening.sill < -1e-6) limits.push('below grade');
-  if (opening.sill + opening.height > eaveLimit(part, opening) + 1e-6) limits.push('above the eave');
+  const cap = openingCap(part, opening);
+  if (cap !== null && opening.sill + opening.height > cap + 1e-6) limits.push('above the eave');
+  if (part.wall.length === 0) limits.push('no wall');
+  if (!(opening.width > 0) || !(opening.height > 0)) limits.push('size');
   return limits;
 }
 
@@ -563,20 +562,24 @@ function wallFrame(rect: Rect, wall: PlanWallSide): WallFrame {
   return { originX: x0, originZ: z0, alongX: 0, alongZ: 1, outX: -1, outZ: 0, length: z1 - z0 };
 }
 
-function eaveLimit(part: PlanPartSpec, opening: PlanOpening): number {
+function openingCap(part: PlanPartSpec, opening: PlanOpening): number | null {
   if (part.kind !== 'shed') return part.wallHeight;
+  if (part.wall.length === 0) return null;
   const frame = wallFrame(rectOf(part.wall), opening.wall);
   const zAt = (u: number) => frame.originZ + frame.alongZ * u;
-  const start = Math.max(0, opening.offset);
-  return Math.min(shedWallTop(part, zAt(start)), shedWallTop(part, zAt(start + opening.width)));
+  const zA = zAt(opening.offset);
+  const zB = zAt(opening.offset + opening.width);
+  return Math.min(shedWallTop(part, zA), shedWallTop(part, zB));
+}
+
+function shedRoofY(part: PlanPartSpec, z: number): number {
+  const roof = rectOf(part.roof);
+  const span = roof.z1 - roof.z0;
+  return part.lowHeight + ((z - roof.z0) / span) * (part.highHeight - part.lowHeight);
 }
 
 function shedWallTop(part: PlanPartSpec, z: number): number {
-  const adjusted = shedHeights(part);
-  const roof = rectOf(adjusted.roof);
-  const span = roof.z1 - roof.z0;
-  const rise = Math.abs(span) > 1e-8 ? ((z - roof.z0) / span) * (adjusted.highHeight - adjusted.lowHeight) : 0;
-  return adjusted.lowHeight + rise - T - 0.02;
+  return shedRoofY(shedHeights(part), z) - T - 0.02;
 }
 
 function addOpeningBox(mesh: Mesh, part: PlanPartSpec, opening: PlanOpening, name: string, shiftX: number, shiftZ: number): void {

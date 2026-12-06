@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CM_PER_FOOT } from '../src/geometry/box';
-import { buildMassing, parseMassing, toMassingObj, type MassingSpec } from '../src/geometry/massing';
+import { buildMassing, parseMassing, toMassingMtl, toMassingObj, type MassingSpec } from '../src/geometry/massing';
 import { PLAN_PANEL_PROUD_FT, buildPlanPart, type PlanOpening, type PlanPartSpec } from '../src/geometry/planPart';
 import { parseObj, type ParsedObj } from '../src/geometry/parseObj';
 
@@ -245,7 +245,77 @@ describe('plan openings', () => {
     const mesh = buildMassing(spec);
     const obj = parseObj(toMassingObj(spec, 'house.mtl'));
     expect(mesh.partIssues.map((issue) => issue.limits)).toEqual([['no wall']]);
+    expect(mesh.skipped).toEqual([]);
     expect(obj.objects.some((name) => name.startsWith('window_'))).toBe(false);
+  });
+
+  it('names every limit one opening crosses', () => {
+    const spec = house([{ type: 'window', wall: 'front', offset: -1, sill: -1, width: 40, height: 20 }]);
+    const mesh = buildMassing(spec);
+    expect(mesh.skipped).toEqual([]);
+    expect(mesh.partIssues.map((issue) => issue.limits)).toEqual([
+      ['left edge', 'right edge', 'below grade', 'above the eave'],
+    ]);
+    expect(parseObj(toMassingObj(spec, 'house.mtl')).objects.some((name) => name.startsWith('window_'))).toBe(false);
+  });
+
+  it('names a zero width and a missing wall together', () => {
+    const sized = house([{ type: 'door', wall: 'front', offset: 1, sill: 0, width: 0, height: 7 }]);
+    expect(buildMassing(sized).partIssues.map((issue) => issue.limits)).toEqual([['size']]);
+    const bare = house([{ type: 'window', wall: 'front', offset: 1, sill: -1, width: 0, height: 2 }], []);
+    expect(buildMassing(bare).partIssues.map((issue) => issue.limits)).toEqual([['below grade', 'no wall', 'size']]);
+    expect(parseObj(toMassingObj(bare, 'house.mtl')).objects.some((name) => name.startsWith('window_'))).toBe(false);
+  });
+
+  it('rejects a shed opening under the low eave and keeps one under the high eave', () => {
+    const wall: PlanPartSpec['wall'] = [
+      [-10, -5],
+      [10, -5],
+      [10, 5],
+      [-10, 5],
+    ];
+    const specFor = (side: 'front' | 'rear'): MassingSpec => ({
+      wings: [],
+      parts: [
+        part({
+          name: 'shed',
+          kind: 'shed',
+          wall,
+          roof: wall,
+          wallHeight: 12,
+          lowHeight: 12,
+          highHeight: 17,
+          pitch: 6,
+          openings: [{ type: 'window', wall: side, offset: 2, sill: 3, width: 4, height: 9 }],
+        }),
+      ],
+      chimneys: [],
+      decks: [],
+      stairs: [],
+    });
+    const low = buildMassing(specFor('rear'));
+    expect(low.partIssues.map((issue) => issue.limits)).toEqual([['above the eave']]);
+    expect(parseObj(toMassingObj(specFor('rear'), 'house.mtl')).objects).not.toContain('window_shed_rear_1');
+    const high = buildMassing(specFor('front'));
+    expect(high.partIssues).toEqual([]);
+    const parsed = parseObj(toMassingObj(specFor('front'), 'house.mtl'));
+    expect(parsed.objects).toContain('window_shed_front_1');
+    const ys = parsed.faces
+      .filter((face) => face.object === 'window_shed_front_1')
+      .flatMap((face) => face.verts.map((index) => parsed.vertices[index][1]));
+    expect(Math.min(...ys)).toBeCloseTo(3 * CM_PER_FOOT, 2);
+    expect(Math.max(...ys)).toBeCloseTo(12 * CM_PER_FOOT, 2);
+  });
+
+  it('writes garage_door only when a plan opening uses it', () => {
+    const spec = house([{ type: 'garage_door', wall: 'front', offset: 1, sill: 0, width: 9, height: 8 }]);
+    const mtl = toMassingMtl(spec);
+    expect(mtl).toContain('newmtl garage_door');
+    expect(mtl).toContain('Kd 0.78 0.74 0.66');
+    expect(toMassingMtl(house([]))).not.toContain('garage_door');
+    const parsed = parseObj(toMassingObj(spec, 'house.mtl'));
+    expect(parsed.objects).toContain('garage_door_box_front_1');
+    expect(parsed.faces.filter((face) => face.object === 'garage_door_box_front_1').every((face) => face.material === 'garage_door')).toBe(true);
   });
 
   it('rejects an opening type the file does not name', () => {

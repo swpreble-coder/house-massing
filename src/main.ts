@@ -556,7 +556,7 @@ function refresh() {
   if (lockedSpec) {
     viewCaption.textContent = 'samples/house_95x79.json';
     lock.hidden = false;
-    lock.textContent = 'Showing samples/house_95x79.json. The size fields on the left are not this house. The windows and doors in that column are.';
+    lock.textContent = 'Showing samples/house_95x79.json. The size fields are not this house, and the windows below are.';
   } else {
     lock.hidden = true;
   }
@@ -643,8 +643,8 @@ function openingWarning(wall: string, limits: readonly OpeningLimit[]): string {
   const sentence = (limit: OpeningLimit) => {
     if (limit === 'left edge') return `Crosses the left edge of the ${wall} wall.`;
     if (limit === 'right edge') return `Crosses the right edge of the ${wall} wall.`;
-    if (limit === 'below grade') return 'Sits below patio grade.';
-    if (limit === 'above the eave') return 'Rises above the eave.';
+    if (limit === 'below grade') return `Sits below patio grade on the ${wall} wall.`;
+    if (limit === 'above the eave') return `Rises above the eave of the ${wall} wall.`;
     if (limit === 'no wall') return 'This part has no wall.';
     return 'Width and height must be greater than zero.';
   };

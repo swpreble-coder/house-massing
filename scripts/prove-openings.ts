@@ -42,20 +42,25 @@ for (const [name, xa, xb, y0, y1, za, zb] of expected) {
     failed += 1;
     continue;
   }
-  const min = (axis: 0 | 1 | 2) => Math.min(...verts.map((vertex) => vertex[axis] / CM_PER_FOOT));
-  const max = (axis: 0 | 1 | 2) => Math.max(...verts.map((vertex) => vertex[axis] / CM_PER_FOOT));
-  const got = {
-    x: [min(0) + shiftX, max(0) + shiftX],
-    yCm: [min(1) * CM_PER_FOOT, max(1) * CM_PER_FOOT],
-    z: [min(2) + shiftZ, max(2) + shiftZ],
+  const cm = (axis: 0 | 1 | 2) => {
+    const values = verts.map((vertex) => vertex[axis]);
+    return [Math.min(...values), Math.max(...values)] as const;
   };
+  const box = [cm(0), cm(1), cm(2)];
   console.log(
-    `${name} x ${got.x.map((n) => n.toFixed(2)).join('..')} ft, y ${got.yCm.map((n) => n.toFixed(2)).join('..')} cm, z ${got.z.map((n) => n.toFixed(2)).join('..')} ft`,
+    `${name} x ${box[0].map((n) => n.toFixed(2)).join('..')} y ${box[1].map((n) => n.toFixed(2)).join('..')} z ${box[2].map((n) => n.toFixed(2)).join('..')} cm`,
   );
-  const near = (actual: number, want: number) => Math.abs(actual - want) < 1e-3;
-  if (!near(min(0), Math.min(xa, xb) - shiftX) || !near(max(0), Math.max(xa, xb) - shiftX)) failed += 1;
-  if (!near(min(1), y0) || !near(max(1), y1)) failed += 1;
-  if (!near(min(2), Math.min(za, zb) - shiftZ) || !near(max(2), Math.max(za, zb) - shiftZ)) failed += 1;
+  const want = [
+    [(Math.min(xa, xb) - shiftX) * CM_PER_FOOT, (Math.max(xa, xb) - shiftX) * CM_PER_FOOT],
+    [y0 * CM_PER_FOOT, y1 * CM_PER_FOOT],
+    [(Math.min(za, zb) - shiftZ) * CM_PER_FOOT, (Math.max(za, zb) - shiftZ) * CM_PER_FOOT],
+  ];
+  for (let axis = 0; axis < 3; axis += 1) {
+    if (Math.abs(box[axis][0] - want[axis][0]) > 0.05 || Math.abs(box[axis][1] - want[axis][1]) > 0.05) {
+      console.error(`${name} axis ${axis} ${box[axis].join('..')} cm, expected ${want[axis].join('..')} cm`);
+      failed += 1;
+    }
+  }
 }
 
 if (buildMassing(spec).partIssues.length > 0) {
