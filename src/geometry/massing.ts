@@ -14,7 +14,7 @@ import {
   type RoofType,
   type WallId,
 } from './house';
-import { buildPlanPart, type PlanPartSpec } from './planPart';
+import { buildPlanPart, planSurfaceHeight, type PlanPartSpec } from './planPart';
 
 export const CHIMNEY_MATERIAL = 'chimney';
 export const DECK_MATERIAL = 'deck';
@@ -279,7 +279,7 @@ export function buildMassing(spec: MassingSpec): MassingMesh {
     if (!(chimney.rise >= 0) || !Number.isFinite(chimney.rise)) {
       throw new Error('Chimney clearance must be zero or positive');
     }
-    const top = chimneyTop(spec.wings, chimney);
+    const top = chimneyTop(spec, chimney);
     const solid = new Solid(`chimney_${slug(chimney.name)}`);
     addBox(
       solid,
@@ -426,9 +426,9 @@ function houseOf(wing: WingSpec): HouseSpec {
   };
 }
 
-function chimneyTop(wings: readonly WingSpec[], chimney: ChimneySpec): number {
+function chimneyTop(spec: MassingSpec, chimney: ChimneySpec): number {
   let peak = 0;
-  for (const wing of wings) {
+  for (const wing of spec.wings) {
     const cx = wing.x + wing.width / 2;
     const cz = wing.z + wing.depth / 2;
     const height = maxRoofHeight(
@@ -439,6 +439,18 @@ function chimneyTop(wings: readonly WingSpec[], chimney: ChimneySpec): number {
       chimney.z + chimney.depth - cz,
     );
     if (height !== null) peak = Math.max(peak, height);
+  }
+  const x0 = chimney.x;
+  const x1 = chimney.x + chimney.width;
+  const z0 = chimney.z;
+  const z1 = chimney.z + chimney.depth;
+  for (const part of spec.parts ?? []) {
+    for (let i = 0; i <= 4; i++) {
+      for (let j = 0; j <= 4; j++) {
+        const height = planSurfaceHeight(part, x0 + ((x1 - x0) * i) / 4, z0 + ((z1 - z0) * j) / 4);
+        if (height !== null) peak = Math.max(peak, height);
+      }
+    }
   }
   return peak + chimney.rise;
 }

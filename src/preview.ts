@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { faceNormal, type Vec3 } from './geometry/box';
+import { cameraBasis, type Camera } from './photo/check';
 import { DOOR_MATERIAL, ROOF_MATERIAL, WINDOW_MATERIAL } from './geometry/house';
 import {
   CHIMNEY_MATERIAL,
@@ -48,14 +49,29 @@ function geometryFor(
   return geometry;
 }
 
+export interface FrameBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 export interface PreviewController {
   setMassing(spec: MassingSpec): void;
+  setOpacity(opacity: number): void;
+  setEdges(on: boolean): void;
+  setPhotoMode(on: boolean): void;
+  setFrame(box: FrameBox | null): void;
+  applyCamera(camera: Camera, aspect: number): void;
+  releaseCamera(): void;
+  pick(clientX: number, clientY: number): Vec3 | null;
+  capture(camera: Camera, width: number, height: number): Promise<Blob>;
 }
 
 export function mountPreview(container: HTMLElement): PreviewController {
-  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  renderer.setClearColor(0xe6eaec);
+  renderer.setClearColor(0xe6eaec, 1);
   container.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
@@ -110,22 +126,88 @@ export function mountPreview(container: HTMLElement): PreviewController {
     scene.add(mesh);
     return mesh;
   });
+  const edgeMaterial = new THREE.LineBasicMaterial({ color: 0x3e3a34 });
+  const edgeLines: THREE.LineSegments[] = [];
+  let edgesOn = false;
+  let matched = false;
+  let photoMode = false;
+  let frameBox: FrameBox | null = null;
+  const raycaster = new THREE.Raycaster();
 
   function render() {
     renderer.render(scene, camera);
   }
 
-  function resize() {
-    const width = container.clientWidth || 1;
-    const height = Math.max(container.clientHeight, 1);
-    renderer.setSize(width, height, false);
-    camera.aspect = width / height;
+  function rebuildEdges() {
+    for (const line of edgeLines) {
+      line.geometry.dispose();
+      scene.remove(line);
+    }
+    edgeLines.length = 0;
+    for (const mesh of parts) {
+      const line = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry, 20), edgeMaterial);
+      line.visible = edgesOn;
+      scene.add(line);
+      edgeLines.push(line);
+    }
+  }
+
+  function placeCamera(next: Camera, aspect: number) {
+    const basis = cameraBasis(next);
+    const matrix = new THREE.Matrix4();
+    matrix.makeBasis(
+      new THREE.Vector3(basis.right[0], basis.right[1], basis.right[2]),
+      new THREE.Vector3(basis.up[0], basis.up[1], basis.up[2]),
+      new THREE.Vector3(-basis.forward[0], -basis.forward[1], -basis.forward[2]),
+    );
+    matrix.setPosition(next.eye[0], next.eye[1], next.eye[2]);
+    camera.matrixAutoUpdate = false;
+    camera.matrix.copy(matrix);
+    camera.fov = next.fovY;
+    camera.aspect = aspect;
+    camera.near = 0.05;
+    camera.far = 5000;
     camera.updateProjectionMatrix();
-    frame();
+    camera.updateMatrixWorld(true);
+  }
+
+  function layout() {
+    const canvas = renderer.domElement;
+    if (!frameBox) {
+      canvas.style.left = '0';
+      canvas.style.top = '0';
+      canvas.style.right = 'auto';
+      canvas.style.bottom = 'auto';
+      canvas.style.width = '100%';
+      canvas.style.height = '100%';
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      const width = container.clientWidth || 1;
+      const height = Math.max(container.clientHeight, 1);
+      renderer.setSize(width, height, false);
+      if (!matched) {
+        camera.aspect = width / height;
+        camera.updateProjectionMatrix();
+        frame();
+      }
+    } else {
+      canvas.style.left = `${frameBox.x}px`;
+      canvas.style.top = `${frameBox.y}px`;
+      canvas.style.right = 'auto';
+      canvas.style.bottom = 'auto';
+      canvas.style.width = `${frameBox.w}px`;
+      canvas.style.height = `${frameBox.h}px`;
+      renderer.setPixelRatio(1);
+      renderer.setSize(Math.max(1, Math.round(frameBox.w)), Math.max(1, Math.round(frameBox.h)), false);
+      if (!matched) {
+        camera.aspect = frameBox.w / Math.max(frameBox.h, 1);
+        camera.updateProjectionMatrix();
+        frame();
+      }
+    }
     render();
   }
 
-  const observer = new ResizeObserver(resize);
+  const observer = new ResizeObserver(() => layout());
   observer.observe(container);
   controls.addEventListener('change', render);
 
@@ -140,8 +222,89 @@ export function mountPreview(container: HTMLElement): PreviewController {
         mesh.geometry.dispose();
         mesh.geometry = geometryFor(house.vertices, house.faces, mesh.name);
       }
-      frame();
+      rebuildEdges();
+      if (!matched) frame();
       render();
+    },
+    setOpacity(opacity) {
+      for (const mesh of parts) {
+        const material = mesh.material;
+        if (!(material instanceof THREE.MeshLambertMaterial)) continue;
+        material.opacity = opacity;
+        material.transparent = opacity < 0.999;
+        material.needsUpdate = true;
+      }
+      render();
+    },
+    setEdges(on) {
+      edgesOn = on;
+      for (const line of edgeLines) line.visible = on;
+      render();
+    },
+    setPhotoMode(on) {
+      photoMode = on;
+      grid.visible = !on;
+      renderer.setClearColor(0xe6eaec, on ? 0 : 1);
+      render();
+    },
+    setFrame(box) {
+      frameBox = box;
+      layout();
+    },
+    applyCamera(next, aspect) {
+      matched = true;
+      controls.enabled = false;
+      placeCamera(next, aspect);
+      render();
+    },
+    releaseCamera() {
+      matched = false;
+      userAimed = false;
+      controls.enabled = true;
+      camera.matrixAutoUpdate = true;
+      camera.fov = 40;
+      camera.near = 0.1;
+      camera.far = 4000;
+      layout();
+    },
+    pick(clientX, clientY) {
+      const rect = renderer.domElement.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return null;
+      raycaster.setFromCamera(
+        new THREE.Vector2(
+          ((clientX - rect.left) / rect.width) * 2 - 1,
+          -((clientY - rect.top) / rect.height) * 2 + 1,
+        ),
+        camera,
+      );
+      const hits = raycaster.intersectObjects(parts, false);
+      if (hits.length === 0) return null;
+      const point = hits[0].point;
+      return [point.x, point.y, point.z];
+    },
+    capture(next, width, height) {
+      const canvas = renderer.domElement;
+      renderer.setPixelRatio(1);
+      renderer.setSize(width, height, false);
+      renderer.setClearColor(0xe6eaec, 1);
+      const gridWas = grid.visible;
+      const edgesWere = edgesOn;
+      grid.visible = false;
+      for (const line of edgeLines) line.visible = false;
+      placeCamera(next, width / height);
+      renderer.render(scene, camera);
+      return new Promise((resolve, reject) => {
+        canvas.toBlob((blob) => {
+          grid.visible = photoMode ? false : gridWas;
+          for (const line of edgeLines) line.visible = edgesWere;
+          renderer.setClearColor(0xe6eaec, photoMode ? 0 : 1);
+          if (!matched) camera.matrixAutoUpdate = true;
+          if (matched) controls.enabled = false;
+          layout();
+          if (!blob) reject(new Error('The preview did not render'));
+          else resolve(blob);
+        }, 'image/png');
+      });
     },
   };
 }

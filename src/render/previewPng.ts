@@ -184,6 +184,63 @@ export function encodePng(width: number, height: number, rgba: Uint8Array): Buff
   ]);
 }
 
+export function rasterOver(
+  vertices: readonly Vec3[],
+  faces: readonly { verts: number[]; material: string }[],
+  width: number,
+  height: number,
+  projectPoint: (vertex: Vec3) => Screen | null,
+  dest: Uint8Array,
+  eye: Vec3,
+  opacity: number,
+  edges: boolean,
+): void {
+  const screen: (Screen | null)[] = vertices.map((vertex) => projectPoint(vertex));
+  const scratch = new Uint8Array(width * height * 4);
+  const zbuf = new Float64Array(width * height);
+  zbuf.fill(-Infinity);
+  for (const face of faces) {
+    const normal = faceNormal(vertices, face.verts);
+    const color = shade(normal, face.material);
+    const index = face.verts;
+    for (let i = 1; i < index.length - 1; i++) {
+      const a = screen[index[0]];
+      const b = screen[index[i]];
+      const c = screen[index[i + 1]];
+      if (!a || !b || !c) continue;
+      drawTri(a, b, c, color, scratch, zbuf, width, height);
+    }
+  }
+  for (let pixel = 0; pixel < width * height; pixel++) {
+    const source = pixel * 4;
+    if (scratch[source + 3] === 0) continue;
+    const at = pixel * 4;
+    for (let channel = 0; channel < 3; channel++) {
+      dest[at + channel] = Math.round(dest[at + channel] * (1 - opacity) + scratch[source + channel] * opacity);
+    }
+    dest[at + 3] = 255;
+  }
+  if (!edges) return;
+  for (const face of faces) {
+    const normal = faceNormal(vertices, face.verts);
+    const center: Vec3 = [0, 0, 0];
+    for (const index of face.verts) {
+      center[0] += vertices[index][0];
+      center[1] += vertices[index][1];
+      center[2] += vertices[index][2];
+    }
+    const count = face.verts.length;
+    const toEye = sub([eye[0], eye[1], eye[2]], [center[0] / count, center[1] / count, center[2] / count]);
+    if (dot(normal, toEye) <= 0) continue;
+    for (let i = 0; i < face.verts.length; i++) {
+      const a = screen[face.verts[i]];
+      const b = screen[face.verts[(i + 1) % face.verts.length]];
+      if (!a || !b) continue;
+      drawLine(a, b, dest, zbuf, width, height);
+    }
+  }
+}
+
 /**
  * 3/4 view of a parsed OBJ. Orthographic, Y-up. The image is shaded from the
  * file's vertices and faces, not from the in-app three.js scene.
@@ -199,7 +256,7 @@ export function renderPreview(
   }
 
   const center = centroid(parsed.vertices);
-  const back = view === 'top' ? ([0, 1, 0] as Vec3) : normalize(view === 'front' ? [0.72, 0.48, -1] : [0.72, 0.48, 1]);
+  const back = view === 'top' ? ([0, 1, 0] as Vec3) : normalize(view === 'front' ? [0.72, 0.48, 1] : [0.72, 0.48, -1]);
   const right = view === 'top' ? ([-1, 0, 0] as Vec3) : normalize(cross([0, 1, 0], back));
   const up = view === 'top' ? ([0, 0, 1] as Vec3) : cross(back, right);
 
