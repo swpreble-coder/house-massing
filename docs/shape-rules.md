@@ -113,6 +113,34 @@ The roof is a closed shell. The top is the roof plane. The soffit is that plane 
 
 For a shed, the wing height is still the low side. The high side, where the roof meets the taller wall, is wing height plus the span times the pitch. The span is the full plan across the ridge.
 
+## Plan outline
+
+Proposed 2026-12-06. Awaiting Scott's confirmation.
+
+A part can use a wall polygon and a roof polygon instead of a width and a depth. The roof polygon is the eave outline. The wall polygon sits inside it. The gap is the overhang. The plan is still centered on the wall polygons. A part with an empty wall polygon is a roof only.
+
+On the 95 ft house, spec X points to the left and spec Y points to the front. The origin is the rear-right roof corner. The model stores spec X as its X and spec Y as its Z, then centers the walls. Y in the file is still up.
+
+## Ridge, hip, and gable
+
+Proposed 2026-12-06. Awaiting Scott's confirmation.
+
+A roof can be set by a ridge segment, a ridge height, and a pitch. The surface height is the ridge height minus the pitch times the run that sets that plane. A gable end keeps the ridge running so the slope does not fall off that end, and that wall is a vertical triangle. A hip end stops the ridge, and the slope falls away from that endpoint. One end can be a gable and the other a hip.
+
+Where two parts overlap, both solids stay.
+
+## Shed toward the rear
+
+Proposed 2026-12-06. Awaiting Scott's confirmation.
+
+The confirmed shed keeps its high side on the −X or −Z side. A part may instead put the low side at the rear, toward −Z after the mapping above. The low edge is the wall height when the part has walls. A roof-only shed may give the high edge height and the low edge height directly. The rear metal porch uses that form.
+
+## Apex roof
+
+Proposed 2026-12-06. Awaiting Scott's confirmation.
+
+A polygonal plan can rise to one apex. Each face is a plane from one eave edge to the apex. The apex height is the height listed for that part.
+
 ## Chimney
 
 Proposed 2026-12-04. Awaiting Scott's confirmation.
