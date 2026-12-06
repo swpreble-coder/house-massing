@@ -500,72 +500,64 @@ describe("Scott's 85 x 57 house", () => {
   });
 });
 
-describe('68 x 58 walls and roofs', () => {
-  const spec = parseMassing(JSON.parse(readFileSync('samples/house_68x58.json', 'utf8')));
-  const obj = toMassingObj(spec, 'house_68x58.mtl');
+describe('95 x 79 walls and roofs', () => {
+  const spec = parseMassing(JSON.parse(readFileSync('samples/house_95x79.json', 'utf8')));
+  const obj = toMassingObj(spec, 'house_95x79.mtl');
   const mtl = toMassingMtl(spec);
   const parsed = parseObj(obj);
 
-  it('fits a 68 by 58 ft wall footprint on the ground, with only walls and roofs', () => {
+  it('fits the traced roof and the wall inset on the ground', () => {
+    expect(spec.wings).toEqual([]);
     expect(spec.chimneys).toEqual([]);
     expect(spec.decks).toEqual([]);
     expect(spec.stairs).toEqual([]);
-    expect(spec.wings.every((part) => part.openings.length === 0)).toBe(true);
 
     const foot = wallFootprint(spec);
-    expect(foot.width).toBe(68);
-    expect(foot.depth).toBe(58);
+    expect(foot.width).toBeCloseTo(93, 2);
+    expect(foot.depth).toBeCloseTo(77.29, 2);
 
     expect(badIndices(parsed)).toBe(0);
     expect(unresolvedMaterials(parsed, mtl)).toEqual([]);
-    expect(parsed.materials).toEqual([WALLS_MATERIAL, ROOF_MATERIAL]);
-    expect(parsed.objects).toEqual([
-      'wing_main',
-      'roof_main',
-      'wing_left',
-      'roof_left',
-      'roof_cover',
-      'wing_right_a',
-      'roof_right_a',
-      'wing_right_b',
-      'roof_right_b',
-    ]);
+    expect([...parsed.materials].sort()).toEqual([ROOF_MATERIAL, WALLS_MATERIAL]);
+    expect(parsed.objects).toContain('roof_rear_porch_metal');
+    expect(parsed.objects).not.toContain('wing_rear_porch_metal');
 
     const wallVerts = parsed.faces
       .filter((face) => face.material === WALLS_MATERIAL)
       .flatMap((face) => face.verts.map((index) => parsed.vertices[index]));
     const walls = meshBounds(wallVerts);
-    expect(walls.max[0] - walls.min[0]).toBeCloseTo(68 * CM_PER_FOOT, 3);
-    expect(walls.max[2] - walls.min[2]).toBeCloseTo(58 * CM_PER_FOOT, 3);
+    expect((walls.max[0] - walls.min[0]) / CM_PER_FOOT).toBeCloseTo(93, 2);
+    expect((walls.max[2] - walls.min[2]) / CM_PER_FOOT).toBeCloseTo(77.29, 2);
     expect(walls.min[1]).toBeCloseTo(0, 4);
-    expect(walls.min[0]).toBeCloseTo(-walls.max[0], 3);
-    expect(walls.min[2]).toBeCloseTo(-walls.max[2], 3);
+    expect(walls.min[0]).toBeCloseTo(-walls.max[0], 2);
+    expect(walls.min[2]).toBeCloseTo(-walls.max[2], 2);
 
-    const full = meshBounds(parsed.vertices);
-    expect(full.max[0] - full.min[0]).toBeCloseTo(70 * CM_PER_FOOT, 3);
-    expect(full.max[2] - full.min[2]).toBeCloseTo(60 * CM_PER_FOOT, 3);
-    expect(full.min[1]).toBeCloseTo(0, 4);
-    expect(full.min[0]).toBeCloseTo(-full.max[0], 3);
-    expect(full.min[2]).toBeCloseTo(-full.max[2], 3);
+    const roofVerts = parsed.faces
+      .filter((face) => face.material === ROOF_MATERIAL)
+      .flatMap((face) => face.verts.map((index) => parsed.vertices[index]));
+    const roof = meshBounds(roofVerts);
+    expect((roof.max[0] - roof.min[0]) / CM_PER_FOOT).toBeCloseTo(95, 2);
+    expect((roof.max[2] - roof.min[2]) / CM_PER_FOOT).toBeCloseTo(79.29, 2);
+    expect(roof.min[1]).toBeGreaterThan(0);
 
-    const cover = spec.wings.find((part) => part.name === 'cover');
-    expect(cover?.walls).toBe(false);
-    const span = cover?.ridge === 'x' ? cover.depth : (cover?.width ?? 0);
-    const highAtWall = (cover?.height ?? 0) + span * ((cover?.pitch ?? 0) / 12);
-    expect(highAtWall).toBeCloseTo(10, 5);
-    const coverY = parsed.faces
-      .filter((face) => face.object === 'roof_cover')
-      .flatMap((face) => face.verts.map((index) => parsed.vertices[index][1] / CM_PER_FOOT));
-    expect(Math.max(...coverY)).toBeCloseTo(highAtWall + (cover?.overhang ?? 0) * ((cover?.pitch ?? 0) / 12), 3);
-    expect(Math.min(...coverY)).toBeGreaterThan(0);
-    expectClosedFaces(
-      parsed,
-      parsed.faces.filter((face) => face.object === 'roof_cover'),
-    );
+    const bay = spec.parts?.find((item) => item.name === 'left_bay_polygon');
+    const main = spec.parts?.find((item) => item.name === 'main_2story');
+    const small = spec.parts?.find((item) => item.name === 'left_small_hip');
+    expect(bay && main && small).toBeTruthy();
+    if (bay && main && small) {
+      const bayX = bay.roof.reduce((sum, point) => sum + point[0], 0) / bay.roof.length;
+      const mainX = main.roof.reduce((sum, point) => sum + point[0], 0) / main.roof.length;
+      expect(bayX).toBeGreaterThan(mainX);
+      expect(Math.max(...bay.roof.map((point) => point[1]))).toBeLessThan(Math.max(...main.roof.map((point) => point[1])));
+      const xs = small.roof.map((point) => point[0]);
+      const ys = small.roof.map((point) => point[1]);
+      expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(11, 4);
+      expect(Math.max(...ys) - Math.min(...ys)).toBeCloseTo(11 + 11 / 12, 4);
+    }
   });
 
   it('matches the committed sample', () => {
-    expect(obj).toBe(readFileSync('samples/house_68x58.obj', 'utf8'));
-    expect(mtl).toBe(readFileSync('samples/house_68x58.mtl', 'utf8'));
+    expect(obj).toBe(readFileSync('samples/house_95x79.obj', 'utf8'));
+    expect(mtl).toBe(readFileSync('samples/house_95x79.mtl', 'utf8'));
   });
 });

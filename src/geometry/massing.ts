@@ -14,6 +14,7 @@ import {
   type RoofType,
   type WallId,
 } from './house';
+import { buildPlanPart, type PlanPartSpec } from './planPart';
 
 export const CHIMNEY_MATERIAL = 'chimney';
 export const DECK_MATERIAL = 'deck';
@@ -104,6 +105,7 @@ export interface StairSpec {
 
 export interface MassingSpec {
   wings: readonly WingSpec[];
+  parts?: readonly PlanPartSpec[];
   chimneys: readonly ChimneySpec[];
   decks: readonly DeckSpec[];
   stairs: readonly StairSpec[];
@@ -172,7 +174,13 @@ export function singleWing(spec: HouseSpec, name = 'main'): MassingSpec {
 }
 
 export function isPlainHouse(spec: MassingSpec): boolean {
-  return spec.wings.length === 1 && spec.chimneys.length === 0 && spec.decks.length === 0 && spec.stairs.length === 0;
+  return (
+    spec.wings.length === 1 &&
+    (spec.parts?.length ?? 0) === 0 &&
+    spec.chimneys.length === 0 &&
+    spec.decks.length === 0 &&
+    spec.stairs.length === 0
+  );
 }
 
 /** Four corners of a rectangular deck, starting at the front-left and going around. */
@@ -186,16 +194,30 @@ export function rectOutline(x: number, z: number, width: number, depth: number):
 }
 
 export function wallFootprint(spec: MassingSpec): Footprint {
-  if (spec.wings.length === 0) throw new Error('A house needs at least one wing');
+  const parts = spec.parts ?? [];
+  if (spec.wings.length === 0 && parts.length === 0) throw new Error('A house needs at least one wing');
   let minX = Infinity;
   let minZ = Infinity;
   let maxX = -Infinity;
   let maxZ = -Infinity;
+  const include = (x: number, z: number) => {
+    minX = Math.min(minX, x);
+    minZ = Math.min(minZ, z);
+    maxX = Math.max(maxX, x);
+    maxZ = Math.max(maxZ, z);
+  };
   for (const wing of spec.wings) {
-    minX = Math.min(minX, wing.x);
-    minZ = Math.min(minZ, wing.z);
-    maxX = Math.max(maxX, wing.x + wing.width);
-    maxZ = Math.max(maxZ, wing.z + wing.depth);
+    include(wing.x, wing.z);
+    include(wing.x + wing.width, wing.z + wing.depth);
+  }
+  let sawWall = spec.wings.length > 0;
+  for (const part of parts) {
+    if (part.wall.length === 0) continue;
+    sawWall = true;
+    for (const [x, z] of part.wall) include(x, z);
+  }
+  if (!sawWall) {
+    for (const part of parts) for (const [x, z] of part.roof) include(x, z);
   }
   return { minX, minZ, maxX, maxZ, width: maxX - minX, depth: maxZ - minZ };
 }
@@ -213,7 +235,7 @@ export function meshBounds(vertices: readonly Vec3[]): { min: Vec3; max: Vec3 } 
 }
 
 export function buildMassing(spec: MassingSpec): MassingMesh {
-  if (spec.wings.length === 0) throw new Error('A house needs at least one wing');
+  if (spec.wings.length === 0 && (spec.parts?.length ?? 0) === 0) throw new Error('A house needs at least one wing');
   const foot = wallFootprint(spec);
   const shiftX = (foot.minX + foot.maxX) / 2;
   const shiftZ = (foot.minZ + foot.maxZ) / 2;
@@ -235,6 +257,19 @@ export function buildMassing(spec: MassingSpec): MassingMesh {
         verts: face.verts.map((index) => index + base),
         material: face.material,
         object: face.material === ROOF_MATERIAL ? roofObject : wingObject,
+      });
+    }
+  }
+
+  for (const part of spec.parts ?? []) {
+    const built = buildPlanPart(part, shiftX, shiftZ);
+    const base = vertices.length;
+    for (const v of built.vertices) vertices.push(v);
+    for (const face of built.faces) {
+      faces.push({
+        verts: face.verts.map((index) => index + base),
+        material: face.material,
+        object: face.object,
       });
     }
   }
@@ -277,7 +312,7 @@ export function toMassingObj(spec: MassingSpec, mtllib: string): string {
   const lines = [
     '# House massing',
     `# Wall footprint: ${fmt(foot.width)} x ${fmt(foot.depth)} ft (width x depth), centered, base at 0`,
-    `# Wings: ${spec.wings.map((wing) => wing.name).join(', ')}`,
+    `# Wings: ${[...spec.wings.map((wing) => wing.name), ...(spec.parts ?? []).map((part) => part.name)].join(', ')}`,
     `# Chimneys: ${spec.chimneys.length}. Decks: ${spec.decks.length}. Stairs: ${spec.stairs.length}`,
     `# OBJ unit: centimeters (1 ft = ${fmt(CM_PER_FOOT)} cm)`,
     '# Up axis: Y',
@@ -329,10 +364,51 @@ export function toMassingMtl(spec: MassingSpec): string {
 export function parseMassing(value: unknown): MassingSpec {
   const root = record(value, 'massing');
   return {
-    wings: arrayOf(root.wings, 'wings').map((item, index) => parseWing(item, index)),
+    wings: root.wings === undefined ? [] : arrayOf(root.wings, 'wings').map((item, index) => parseWing(item, index)),
+    parts: root.parts === undefined ? [] : arrayOf(root.parts, 'parts').map((item, index) => parsePlanPart(item, index)),
     chimneys: arrayOf(root.chimneys, 'chimneys').map((item, index) => parseChimney(item, index)),
     decks: arrayOf(root.decks, 'decks').map((item, index) => parseDeck(item, index)),
     stairs: arrayOf(root.stairs, 'stairs').map((item, index) => parseStair(item, index)),
+  };
+}
+
+function parsePlanPart(value: unknown, index: number): PlanPartSpec {
+  const raw = record(value, `parts[${index}]`);
+  const kind = raw.kind;
+  if (kind !== 'ridge' && kind !== 'shed' && kind !== 'apex') {
+    throw new Error(`parts[${index}].kind is not a plan roof`);
+  }
+  let gableEnd: 'none' | 'low' | 'high' | 'both' = 'none';
+  if (raw.gable !== undefined) {
+    if (raw.gable !== 'none' && raw.gable !== 'low' && raw.gable !== 'high' && raw.gable !== 'both') {
+      throw new Error(`parts[${index}].gable is not an end`);
+    }
+    gableEnd = raw.gable;
+  }
+  const polygon = (input: unknown, label: string): PlanPoint[] =>
+    arrayOf(input, label).map((point, pointIndex) => {
+      const pair = arrayOf(point, `${label}[${pointIndex}]`);
+      if (pair.length !== 2) throw new Error(`${label}[${pointIndex}] needs an x and a y`);
+      return [finite(pair[0], `${label}[${pointIndex}].x`), finite(pair[1], `${label}[${pointIndex}].y`)] as PlanPoint;
+    });
+  const ridge = raw.ridge === undefined ? [[0, 0] as PlanPoint, [0, 0] as PlanPoint] : polygon(raw.ridge, `parts[${index}].ridge`);
+  if (ridge.length !== 2) throw new Error(`parts[${index}].ridge needs two endpoints`);
+  const apex: PlanPoint = raw.apex === undefined ? [0, 0] : polygon([raw.apex], `parts[${index}].apex`)[0];
+  return {
+    name: parseName(raw.name, `parts[${index}]`),
+    wall: raw.wall === undefined ? [] : polygon(raw.wall, `parts[${index}].wall`),
+    roof: polygon(raw.roof, `parts[${index}].roof`),
+    wallHeight: raw.wallHeight === undefined || raw.wallHeight === null ? 0 : finite(raw.wallHeight, `parts[${index}].wallHeight`),
+    kind,
+    pitch: finite(raw.pitch, `parts[${index}].pitch`),
+    ridge: [ridge[0], ridge[1]],
+    ridgeHeight: raw.ridgeHeight === undefined || raw.ridgeHeight === null ? 0 : finite(raw.ridgeHeight, `parts[${index}].ridgeHeight`),
+    gable: gableEnd,
+    lowHeight: raw.lowHeight === undefined || raw.lowHeight === null ? 0 : finite(raw.lowHeight, `parts[${index}].lowHeight`),
+    highHeight: raw.highHeight === undefined || raw.highHeight === null ? 0 : finite(raw.highHeight, `parts[${index}].highHeight`),
+    apex,
+    apexHeight: raw.apexHeight === undefined || raw.apexHeight === null ? 0 : finite(raw.apexHeight, `parts[${index}].apexHeight`),
+    eaveHeight: raw.eaveHeight === undefined || raw.eaveHeight === null ? 0 : finite(raw.eaveHeight, `parts[${index}].eaveHeight`),
   };
 }
 

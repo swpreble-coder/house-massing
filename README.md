@@ -39,4 +39,4 @@ npm run preview
 
 `samples/house_85x57_multiwing.obj` is a typed starting model for an 85 ft by 57 ft house with four wings, a chimney, decks, and stairs. The numbers are in `samples/house_85x57_multiwing.json`. `npm run samples` writes the OBJ again. Previews of that file, including a top view, are in `samples/previews/`.
 
-`samples/house_68x58.obj` is a 68 ft by 58 ft house, walls and roofs only. The numbers are in `samples/house_68x58.json`. The rear cover is a shed with no walls. Previews are in `samples/previews/`.
+`samples/house_95x79.obj` is a 95 ft by 79 ft house, walls and roofs only. The numbers are in `samples/house_95x79.json`. Spec X points left and spec Y points to the front. The rear porch is a shed with no walls. Previews are in `samples/previews/`.
