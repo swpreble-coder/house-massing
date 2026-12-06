@@ -1,11 +1,36 @@
 // Plan-part rules: docs/shape-rules.md
 
 import { WALLS_MATERIAL, cross, dot, sub, type Vec3 } from './box';
-import { ROOF_MATERIAL, ROOF_THICKNESS_FT } from './house';
+import { DOOR_MATERIAL, ROOF_MATERIAL, ROOF_THICKNESS_FT, WINDOW_MATERIAL } from './house';
 
 export type PlanPoint = [number, number];
 export type GableEnd = 'none' | 'low' | 'high' | 'both';
 export type PlanKind = 'ridge' | 'shed' | 'apex';
+export type PlanWallSide = 'front' | 'rear' | 'left' | 'right';
+export type PlanOpeningType = 'window' | 'door' | 'garage_door';
+
+export const GARAGE_DOOR_MATERIAL = 'garage_door';
+
+export const PLAN_PANEL_DEPTH_FT = 2 / 12;
+
+export const PLAN_PANEL_PROUD_FT = 1 / 12;
+
+export interface PlanOpening {
+  type: PlanOpeningType;
+  wall: PlanWallSide;
+  offset: number;
+  sill: number;
+  width: number;
+  height: number;
+}
+
+export type OpeningLimit = 'size' | 'no wall' | 'left edge' | 'right edge' | 'below grade' | 'above the eave';
+
+export interface PlanOpeningIssue {
+  part: string;
+  opening: PlanOpening;
+  limits: OpeningLimit[];
+}
 
 /** Spec X is plan X. Spec Y is plan Z. The file's Y axis stays up. */
 export interface PlanPartSpec {
@@ -25,6 +50,7 @@ export interface PlanPartSpec {
   apexHeight: number;
   /** Level eave height of an apex roof. */
   eaveHeight: number;
+  openings?: PlanOpening[];
 }
 
 export interface PlanFace {
@@ -489,4 +515,94 @@ function round(n: number): number {
 function slug(name: string): string {
   const clean = name.trim().replace(/\s+/g, '_').replace(/[^A-Za-z0-9_-]/g, '');
   return clean || 'part';
+}
+
+interface WallFrame {
+  originX: number;
+  originZ: number;
+  alongX: number;
+  alongZ: number;
+  outX: number;
+  outZ: number;
+  length: number;
+}
+
+export function planOpeningLimits(part: PlanPartSpec, opening: PlanOpening): OpeningLimit[] {
+  const limits: OpeningLimit[] = [];
+  if (!(opening.width > 0) || !(opening.height > 0)) limits.push('size');
+  if (part.wall.length === 0) {
+    limits.push('no wall');
+    return limits;
+  }
+  const frame = wallFrame(rectOf(part.wall), opening.wall);
+  if (opening.offset < -1e-6) limits.push('left edge');
+  if (opening.offset + opening.width > frame.length + 1e-6) limits.push('right edge');
+  if (opening.sill < -1e-6) limits.push('below grade');
+  if (opening.sill + opening.height > eaveLimit(part, opening) + 1e-6) limits.push('above the eave');
+  return limits;
+}
+
+export function buildPlanOpenings(part: PlanPartSpec, shiftX: number, shiftZ: number): PlanMesh {
+  const mesh = new Mesh('opening');
+  const counts = new Map<string, number>();
+  for (const opening of part.openings ?? []) {
+    const key = `${opening.type}:${opening.wall}`;
+    const n = (counts.get(key) ?? 0) + 1;
+    counts.set(key, n);
+    if (planOpeningLimits(part, opening).length > 0) continue;
+    addOpeningBox(mesh, part, opening, `${opening.type}_${slug(part.name)}_${opening.wall}_${n}`, shiftX, shiftZ);
+  }
+  return { vertices: mesh.vertices, faces: mesh.faces };
+}
+
+function wallFrame(rect: Rect, wall: PlanWallSide): WallFrame {
+  const { x0, x1, z0, z1 } = rect;
+  if (wall === 'front') return { originX: x0, originZ: z1, alongX: 1, alongZ: 0, outX: 0, outZ: 1, length: x1 - x0 };
+  if (wall === 'rear') return { originX: x1, originZ: z0, alongX: -1, alongZ: 0, outX: 0, outZ: -1, length: x1 - x0 };
+  if (wall === 'left') return { originX: x1, originZ: z1, alongX: 0, alongZ: -1, outX: 1, outZ: 0, length: z1 - z0 };
+  return { originX: x0, originZ: z0, alongX: 0, alongZ: 1, outX: -1, outZ: 0, length: z1 - z0 };
+}
+
+function eaveLimit(part: PlanPartSpec, opening: PlanOpening): number {
+  if (part.kind !== 'shed') return part.wallHeight;
+  const frame = wallFrame(rectOf(part.wall), opening.wall);
+  const zAt = (u: number) => frame.originZ + frame.alongZ * u;
+  const start = Math.max(0, opening.offset);
+  return Math.min(shedWallTop(part, zAt(start)), shedWallTop(part, zAt(start + opening.width)));
+}
+
+function shedWallTop(part: PlanPartSpec, z: number): number {
+  const adjusted = shedHeights(part);
+  const roof = rectOf(adjusted.roof);
+  const span = roof.z1 - roof.z0;
+  const rise = Math.abs(span) > 1e-8 ? ((z - roof.z0) / span) * (adjusted.highHeight - adjusted.lowHeight) : 0;
+  return adjusted.lowHeight + rise - T - 0.02;
+}
+
+function addOpeningBox(mesh: Mesh, part: PlanPartSpec, opening: PlanOpening, name: string, shiftX: number, shiftZ: number): void {
+  const frame = wallFrame(rectOf(part.wall), opening.wall);
+  const u0 = opening.offset;
+  const u1 = opening.offset + opening.width;
+  const y0 = opening.sill;
+  const y1 = opening.sill + opening.height;
+  const n0 = -(PLAN_PANEL_DEPTH_FT - PLAN_PANEL_PROUD_FT);
+  const n1 = PLAN_PANEL_PROUD_FT;
+  const at = (u: number, y: number, n: number): Vec3 => [
+    frame.originX + frame.alongX * u + frame.outX * n - shiftX,
+    y,
+    frame.originZ + frame.alongZ * u + frame.outZ * n - shiftZ,
+  ];
+  const hint = (n: number, y: number, u: number): Vec3 => [
+    frame.outX * n + frame.alongX * u,
+    y,
+    frame.outZ * n + frame.alongZ * u,
+  ];
+  const material = opening.type === 'window' ? WINDOW_MATERIAL : opening.type === 'door' ? DOOR_MATERIAL : GARAGE_DOOR_MATERIAL;
+  mesh.setObject(name);
+  mesh.face([at(u0, y0, n0), at(u1, y0, n0), at(u1, y0, n1), at(u0, y0, n1)], material, hint(0, -1, 0));
+  mesh.face([at(u0, y1, n0), at(u0, y1, n1), at(u1, y1, n1), at(u1, y1, n0)], material, hint(0, 1, 0));
+  mesh.face([at(u0, y0, n0), at(u0, y1, n0), at(u1, y1, n0), at(u1, y0, n0)], material, hint(-1, 0, 0));
+  mesh.face([at(u0, y0, n1), at(u1, y0, n1), at(u1, y1, n1), at(u0, y1, n1)], material, hint(1, 0, 0));
+  mesh.face([at(u0, y0, n0), at(u0, y0, n1), at(u0, y1, n1), at(u0, y1, n0)], material, hint(0, 0, -1));
+  mesh.face([at(u1, y0, n0), at(u1, y1, n0), at(u1, y1, n1), at(u1, y0, n1)], material, hint(0, 0, 1));
 }
