@@ -95,6 +95,18 @@ button:disabled {
   cursor: not-allowed;
 }
 
+.export-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+#export-plan {
+  background: #fff;
+  color: #1c1b19;
+  border: 1px solid #cfc6b8;
+}
+
 .file-button {
   display: inline-block;
   background: #fff;
