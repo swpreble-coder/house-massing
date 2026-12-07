@@ -257,6 +257,18 @@ Confirmed 2026-12-06 by Scott.
 
 A short hip may sit between a taller block and a bay. Its eave is its own height. When the photos do not show the ridge, the pitch is an estimate and the sample says so. The hip stays off the bay and off the taller block. On this house that part is `left_small_1story_hip`.
 
+## Plan image
+
+Confirmed 2026-12-07 by Scott.
+
+Every model export also produces a top-down plan PNG drawn from the model. The front of the house is at the top of the image.
+
+Each part is labeled with its length and width in feet and inches, its wall or eave height above patio grade, its ridge or top height, and its roof pitch when it has one. Length runs left to right on the image. Width runs front to back.
+
+A polygon part shows its bounding length and width. When the outline is simple, it also shows each edge length. Otherwise it carries the note polygon.
+
+The sheet shows the overall width and depth at the walls and at the roof edge.
+
 ## Later
 
 Not a rule. More complex roofs (intersecting wings, valleys, dormers) may need refining later.
