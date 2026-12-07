@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { faceNormal, type Vec3 } from './geometry/box';
 import { cameraBasis, type Camera } from './photo/check';
 import { DOOR_MATERIAL, ROOF_MATERIAL, WINDOW_MATERIAL } from './geometry/house';
+import { GARAGE_DOOR_MATERIAL } from './geometry/planPart';
 import {
   CHIMNEY_MATERIAL,
   DECK_MATERIAL,
@@ -19,6 +20,7 @@ const COLORS: Record<string, number> = {
   [ROOF_MATERIAL]: 0x665c54,
   [WINDOW_MATERIAL]: 0x73a8c4,
   [DOOR_MATERIAL]: 0x7a4430,
+  [GARAGE_DOOR_MATERIAL]: 0xc7bda8,
   [CHIMNEY_MATERIAL]: 0x9e523e,
   [DECK_MATERIAL]: 0xb88452,
   [POST_MATERIAL]: 0x7a5638,

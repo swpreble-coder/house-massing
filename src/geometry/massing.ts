@@ -14,7 +14,17 @@ import {
   type RoofType,
   type WallId,
 } from './house';
-import { buildPlanPart, planSurfaceHeight, type PlanPartSpec } from './planPart';
+import {
+  GARAGE_DOOR_MATERIAL,
+  buildPlanOpenings,
+  buildPlanPart,
+  planOpeningLimits,
+  planSurfaceHeight,
+  type PlanMesh,
+  type PlanOpening,
+  type PlanOpeningIssue,
+  type PlanPartSpec,
+} from './planPart';
 
 export const CHIMNEY_MATERIAL = 'chimney';
 export const DECK_MATERIAL = 'deck';
@@ -123,6 +133,7 @@ export interface MassingMesh {
   vertices: Vec3[];
   faces: MassingFace[];
   skipped: { name: string; opening: OpeningSpec }[];
+  partIssues: PlanOpeningIssue[];
 }
 
 export interface Footprint {
@@ -144,6 +155,7 @@ const MATERIAL_ORDER = [
   ROOF_MATERIAL,
   DOOR_MATERIAL,
   WINDOW_MATERIAL,
+  GARAGE_DOOR_MATERIAL,
   CHIMNEY_MATERIAL,
   DECK_MATERIAL,
   POST_MATERIAL,
@@ -242,6 +254,7 @@ export function buildMassing(spec: MassingSpec): MassingMesh {
   const vertices: Vec3[] = [];
   const faces: MassingFace[] = [];
   const skipped: MassingMesh['skipped'] = [];
+  const partIssues: PlanOpeningIssue[] = [];
 
   for (const wing of spec.wings) {
     const house = buildHouse(houseOf(wing));
@@ -261,8 +274,7 @@ export function buildMassing(spec: MassingSpec): MassingMesh {
     }
   }
 
-  for (const part of spec.parts ?? []) {
-    const built = buildPlanPart(part, shiftX, shiftZ);
+  const appendPlan = (built: PlanMesh) => {
     const base = vertices.length;
     for (const v of built.vertices) vertices.push(v);
     for (const face of built.faces) {
@@ -272,6 +284,15 @@ export function buildMassing(spec: MassingSpec): MassingMesh {
         object: face.object,
       });
     }
+  };
+
+  for (const part of spec.parts ?? []) {
+    appendPlan(buildPlanPart(part, shiftX, shiftZ));
+    for (const opening of part.openings ?? []) {
+      const limits = planOpeningLimits(part, opening);
+      if (limits.length > 0) partIssues.push({ part: part.name, opening, limits });
+    }
+    appendPlan(buildPlanOpenings(part, shiftX, shiftZ));
   }
 
   for (const chimney of spec.chimneys) {
@@ -302,7 +323,7 @@ export function buildMassing(spec: MassingSpec): MassingMesh {
     for (const solid of buildStairs(flight, shiftX, shiftZ)) appendSolid(vertices, faces, solid);
   }
 
-  return { spec, vertices, faces, skipped };
+  return { spec, vertices, faces, skipped, partIssues };
 }
 
 export function toMassingObj(spec: MassingSpec, mtllib: string): string {
@@ -347,7 +368,7 @@ export function toMassingObj(spec: MassingSpec, mtllib: string): string {
 
 export function toMassingMtl(spec: MassingSpec): string {
   if (isPlainHouse(spec)) return toHouseMtl();
-  return [
+  const base = [
     toHouseMtl().trimEnd(),
     '',
     materialBlock(CHIMNEY_MATERIAL, [0.24, 0.1, 0.08], [0.62, 0.32, 0.24]),
@@ -359,6 +380,9 @@ export function toMassingMtl(spec: MassingSpec): string {
     materialBlock(RAILING_MATERIAL, [0.14, 0.15, 0.15], [0.55, 0.58, 0.56]),
     '',
   ].join('\n');
+  const garage = (spec.parts ?? []).some((part) => (part.openings ?? []).some((opening) => opening.type === 'garage_door'));
+  if (!garage) return base;
+  return `${base}${materialBlock(GARAGE_DOOR_MATERIAL, [0.28, 0.27, 0.25], [0.78, 0.74, 0.66])}\n\n`;
 }
 
 export function parseMassing(value: unknown): MassingSpec {
@@ -409,6 +433,30 @@ function parsePlanPart(value: unknown, index: number): PlanPartSpec {
     apex,
     apexHeight: raw.apexHeight === undefined || raw.apexHeight === null ? 0 : finite(raw.apexHeight, `parts[${index}].apexHeight`),
     eaveHeight: raw.eaveHeight === undefined || raw.eaveHeight === null ? 0 : finite(raw.eaveHeight, `parts[${index}].eaveHeight`),
+    ...(raw.openings === undefined
+      ? {}
+      : { openings: arrayOf(raw.openings, `parts[${index}].openings`).map((item, openingIndex) => parsePlanOpening(item, index, openingIndex)) }),
+  };
+}
+
+function parsePlanOpening(value: unknown, partIndex: number, index: number): PlanOpening {
+  const raw = record(value, `parts[${partIndex}].openings[${index}]`);
+  const type = raw.type;
+  if (type !== 'window' && type !== 'door' && type !== 'garage_door') {
+    throw new Error(`parts[${partIndex}].openings[${index}].type is not an opening`);
+  }
+  const wall = raw.wall;
+  if (wall !== 'front' && wall !== 'rear' && wall !== 'left' && wall !== 'right') {
+    throw new Error(`parts[${partIndex}].openings[${index}].wall is not a wall`);
+  }
+  const where = `parts[${partIndex}].openings[${index}]`;
+  return {
+    type,
+    wall,
+    offset: finite(raw.offset, `${where}.offset`),
+    sill: finite(raw.sill, `${where}.sill`),
+    width: finite(raw.width, `${where}.width`),
+    height: finite(raw.height, `${where}.height`),
   };
 }
 

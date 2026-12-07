@@ -67,6 +67,58 @@ They can be traced or typed. The list stays editable. The preview updates before
 
 **Mesh (confirmed 2026-12-04 by Scott).** The opening is not cut out of the wall. Cutting a hole needs a much larger mesh, and Structure Studios would not show the piece as a separate named object anyway. Each opening is its own closed box, 4 inches thick: 1 inch sunk into the wall and 3 inches proud of it (`PANEL_EMBED_FT` = 1/12, `PANEL_PROTRUDE_FT` = 3/12). Windows use the MTL color `window`. Doors use `door`. The box is the smallest closed shape that still reads against the wall.
 
+## Windows and doors on a plan part
+
+Proposed 2026-12-06. Awaiting Scott's confirmation. Each rule in this section is a default until Scott confirms it.
+
+These rules are for a plan part. The confirmed wing rules above stay as they are, including the 4 inch panel.
+
+An opening belongs to one part and one wall of that part. The part is that part's `name`. The wall is `front`, `rear`, `left`, or `right`.
+
+The wall is one side of the part's wall rectangle. Spec X increases to the left. Spec Y is stored as Z and increases to the front. Centering the plan does not change those directions.
+
+- `front` is the side at maximum Z.
+- `rear` is the side at minimum Z.
+- `left` is the side at maximum X.
+- `right` is the side at minimum X.
+
+Offset, sill, width, and height are feet.
+
+Offset is measured from the left corner of that wall as you stand outside it. That corner is the left edge of a head-on photo of the wall. Offset increases toward the right of that photo.
+
+On the front wall, the left corner is the minimum X corner and offset increases toward +X. On the rear wall, the left corner is the maximum X corner and offset increases toward −X. On the left wall, the left corner is the maximum Z corner and offset increases toward −Z. On the right wall, the left corner is the minimum Z corner and offset increases toward +Z.
+
+Sill is the height of the opening bottom above patio grade. Patio grade is Y = 0.
+
+Width runs along the wall. Height runs up from the sill.
+
+`type` is `window`, `door`, or `garage_door`.
+
+Each opening is its own closed box, 2 inches deep. 1 inch stands proud of the wall face. 1 inch sits in the wall. The wall is not cut.
+
+One MTL material per type. `window` is glass blue-gray. `door` is darker. `garage_door` is lighter.
+
+The OBJ object name is `<type>_<part>_<wall>_<n>`. `<part>` is the part name. `<n>` starts at 1 for that type on that wall, in list order.
+
+An opening that crosses the left edge, crosses the right edge, sits below patio grade, or rises above the eave is left out of the file. The page names each limit it crosses. A part with no wall cannot take an opening.
+
+The eave of a level wall is the wall height. A rectangular opening on a sloping wall stays under the lowest eave along its width.
+
+The list is optional on the part. Lengths are feet.
+
+```json
+"openings": [
+  {
+    "type": "window",
+    "wall": "front",
+    "offset": 6,
+    "sill": 3,
+    "width": 4,
+    "height": 5
+  }
+]
+```
+
 ## Photo scale
 
 Photo scale: each photo is scaled by one known reference length drawn on it; traced lengths are measured in that photo's feet-per-pixel. Assumes a head-on photo.

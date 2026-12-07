@@ -215,7 +215,10 @@
         ]
       ],
       "ridgeHeight": 26.8,
-      "gable": "low"
+      "gable": "low",
+      "openings": [
+        { "type": "window", "wall": "rear", "offset": 2.92, "sill": 3.38, "width": 6.35, "height": 8.05 }
+      ]
     },
     {
       "name": "right_rear_bump",
@@ -269,7 +272,11 @@
         ]
       ],
       "ridgeHeight": 22.6,
-      "gable": "both"
+      "gable": "both",
+      "openings": [
+        { "type": "window", "wall": "rear", "offset": 1.91, "sill": 1.32, "width": 17.46, "height": 9.99 },
+        { "type": "door", "wall": "left", "offset": 0.69, "sill": 1.71, "width": 6.48, "height": 10.05 }
+      ]
     },
     {
       "name": "rear_skirt_first_floor",
@@ -312,7 +319,11 @@
       "wallHeight": 13.6,
       "kind": "shed",
       "pitch": 3,
-      "gable": "none"
+      "gable": "none",
+      "openings": [
+        { "type": "window", "wall": "rear", "offset": 6.82, "sill": 4.03, "width": 5.75, "height": 5.31 },
+        { "type": "door", "wall": "rear", "offset": 16.53, "sill": 0.33, "width": 19.79, "height": 9.25 }
+      ]
     },
     {
       "name": "rear_porch_metal",
@@ -393,7 +404,11 @@
         ]
       ],
       "ridgeHeight": 30.0,
-      "gable": "low"
+      "gable": "low",
+      "openings": [
+        { "type": "window", "wall": "rear", "offset": 2.42, "sill": 19.34, "width": 2.11, "height": 2.78 },
+        { "type": "window", "wall": "rear", "offset": 6.74, "sill": 19.46, "width": 2.11, "height": 2.73 }
+      ]
     },
     {
       "name": "left_bay_polygon",

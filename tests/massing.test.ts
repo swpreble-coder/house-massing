@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { CM_PER_FOOT, WALLS_MATERIAL, faceNormal } from '../src/geometry/box';
-import { ROOF_MATERIAL, SAMPLE_HOUSE, buildHouse, maxRoofHeight, toHouseMtl, toHouseObj } from '../src/geometry/house';
+import { DOOR_MATERIAL, ROOF_MATERIAL, SAMPLE_HOUSE, WINDOW_MATERIAL, buildHouse, maxRoofHeight, toHouseMtl, toHouseObj } from '../src/geometry/house';
 import {
   CHIMNEY_MATERIAL,
   CHIMNEY_RISE_FT,
@@ -28,7 +28,7 @@ import {
   type StairSpec,
   type WingSpec,
 } from '../src/geometry/massing';
-import { planSurfaceHeight } from '../src/geometry/planPart';
+import { planSurfaceHeight, type PlanOpening, type PlanPartSpec } from '../src/geometry/planPart';
 import { parseObj, type ParsedFace, type ParsedObj } from '../src/geometry/parseObj';
 
 function wing(over: Partial<WingSpec> = {}): WingSpec {
@@ -501,6 +501,21 @@ describe("Scott's 85 x 57 house", () => {
   });
 });
 
+function measuredBox(part: PlanPartSpec, opening: PlanOpening, proud: number) {
+  const x0 = Math.min(...part.wall.map((point) => point[0]));
+  const x1 = Math.max(...part.wall.map((point) => point[0]));
+  const z0 = Math.min(...part.wall.map((point) => point[1]));
+  const z1 = Math.max(...part.wall.map((point) => point[1]));
+  const u0 = opening.offset;
+  const u1 = opening.offset + opening.width;
+  const y0 = opening.sill;
+  const y1 = opening.sill + opening.height;
+  if (opening.wall === 'rear') return { xa: x1 - u1, xb: x1 - u0, y0, y1, za: z0 - proud, zb: z0 + proud };
+  if (opening.wall === 'front') return { xa: x0 + u0, xb: x0 + u1, y0, y1, za: z1 - proud, zb: z1 + proud };
+  if (opening.wall === 'left') return { xa: x1 - proud, xb: x1 + proud, y0, y1, za: z1 - u1, zb: z1 - u0 };
+  return { xa: x0 - proud, xb: x0 + proud, y0, y1, za: z0 + u0, zb: z0 + u1 };
+}
+
 describe('95 x 79 walls and roofs', () => {
   const spec = parseMassing(JSON.parse(readFileSync('samples/house_95x79.json', 'utf8')));
   const obj = toMassingObj(spec, 'house_95x79.mtl');
@@ -519,7 +534,9 @@ describe('95 x 79 walls and roofs', () => {
 
     expect(badIndices(parsed)).toBe(0);
     expect(unresolvedMaterials(parsed, mtl)).toEqual([]);
-    expect([...parsed.materials].sort()).toEqual([CHIMNEY_MATERIAL, ROOF_MATERIAL, WALLS_MATERIAL]);
+    expect([...parsed.materials].sort()).toEqual(
+      [CHIMNEY_MATERIAL, DOOR_MATERIAL, ROOF_MATERIAL, WALLS_MATERIAL, WINDOW_MATERIAL].sort(),
+    );
     expect(parsed.objects).toContain('roof_rear_porch_metal');
     expect(parsed.objects).not.toContain('wing_rear_porch_metal');
 
@@ -590,6 +607,49 @@ describe('95 x 79 walls and roofs', () => {
       expect(Math.min(...ys)).toBeCloseTo(0, 3);
       expect(Math.max(...ys)).toBeCloseTo(crown, 2);
     }
+  });
+
+  it('places the measured openings on their walls and leaves none out', () => {
+    const foot = wallFootprint(spec);
+    const shiftX = (foot.minX + foot.maxX) / 2;
+    const shiftZ = (foot.minZ + foot.maxZ) / 2;
+    const proud = 1 / 12;
+    const names: string[] = [];
+    const counts = new Map<string, number>();
+    for (const part of spec.parts ?? []) {
+      for (const opening of part.openings ?? []) {
+        const key = `${opening.type}:${part.name}:${opening.wall}`;
+        const n = (counts.get(key) ?? 0) + 1;
+        counts.set(key, n);
+        names.push(`${opening.type}_${part.name}_${opening.wall}_${n}`);
+        const box = measuredBox(part, opening, proud);
+        const verts = parsed.faces
+          .filter((face) => face.object === names[names.length - 1])
+          .flatMap((face) => face.verts.map((index) => parsed.vertices[index]));
+        expect(verts.length, names[names.length - 1]).toBeGreaterThan(0);
+        const axis = (i: 0 | 1 | 2) => verts.map((vertex) => vertex[i] / CM_PER_FOOT);
+        expect(Math.min(...axis(0)), names[names.length - 1]).toBeCloseTo(Math.min(box.xa, box.xb) - shiftX, 3);
+        expect(Math.max(...axis(0)), names[names.length - 1]).toBeCloseTo(Math.max(box.xa, box.xb) - shiftX, 3);
+        expect(Math.min(...axis(1)), names[names.length - 1]).toBeCloseTo(box.y0, 3);
+        expect(Math.max(...axis(1)), names[names.length - 1]).toBeCloseTo(box.y1, 3);
+        expect(Math.min(...axis(2)), names[names.length - 1]).toBeCloseTo(Math.min(box.za, box.zb) - shiftZ, 3);
+        expect(Math.max(...axis(2)), names[names.length - 1]).toBeCloseTo(Math.max(box.za, box.zb) - shiftZ, 3);
+      }
+    }
+    expect(names).toEqual([
+      'window_right_wing_rear_1',
+      'window_right_rear_bump_rear_1',
+      'door_right_rear_bump_left_1',
+      'window_rear_skirt_first_floor_rear_1',
+      'door_rear_skirt_first_floor_rear_1',
+      'window_left_small_hip_rear_1',
+      'window_left_small_hip_rear_2',
+    ]);
+    expect(names).toHaveLength(7);
+    expect(parsed.objects.filter((name) => /^(window|door|garage_door)_/.test(name)).sort()).toEqual([...names].sort());
+    expect(spec.parts?.find((part) => part.name === 'main_2story')?.openings ?? []).toEqual([]);
+    expect(badIndices(parsed)).toBe(0);
+    expect(buildMassing(spec).partIssues).toEqual([]);
   });
 
   it('matches the committed sample', () => {
