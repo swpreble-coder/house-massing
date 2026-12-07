@@ -257,17 +257,17 @@ Confirmed 2026-12-06 by Scott.
 
 A short hip may sit between a taller block and a bay. Its eave is its own height. When the photos do not show the ridge, the pitch is an estimate and the sample says so. The hip stays off the bay and off the taller block. On this house that part is `left_small_1story_hip`.
 
-## Plan image
+## Export
 
 Confirmed 2026-12-07 by Scott.
 
-Every model export also produces a top-down plan PNG drawn from the model. The front of the house is at the top of the image.
+Every model export also produces a top-down plan PNG. The image is drawn from the model, not from a photo. The front of the house is at the top.
 
-Each part is labeled with its length and width in feet and inches, its wall or eave height above patio grade, its ridge or top height, and its roof pitch when it has one. Length runs left to right on the image. Width runs front to back.
+Each part is numbered and labeled with its name, its length and width in feet and inches, its wall or eave height above patio grade, its ridge or top height, and its roof pitch where it has one. Length runs left to right. Width runs front to back. Dimension lines sit on the part edges where they stay legible. A part whose label would collide is listed in a numbered table beside the plan.
 
-A polygon part shows its bounding length and width. When the outline is simple, it also shows each edge length. Otherwise it carries the note polygon.
+A polygon part shows its bounding length and width. A simple outline also shows its edge lengths. Any other outline is marked polygon.
 
-The sheet shows the overall width and depth at the walls and at the roof edge.
+The sheet shows the overall width and depth at the walls and at the roof edge. Heights are feet above patio grade.
 
 ## Later
 

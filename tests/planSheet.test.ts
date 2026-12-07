@@ -6,6 +6,7 @@ import { meshBounds, parseMassing, singleWing, toMassingObj, wallFootprint, type
 import { parseObj } from '../src/geometry/parseObj';
 import type { PlanPoint } from '../src/geometry/planPart';
 import { formatFeetInches, planSheet, type SheetPart } from '../src/plan/sheet';
+import { planSvg } from '../src/plan/svg';
 
 function load(path: string): MassingSpec {
   return parseMassing(JSON.parse(readFileSync(path, 'utf8')));
@@ -142,7 +143,42 @@ describe('95 x 79 plan sheet', () => {
     expect(roof.width).toBeCloseTo(95, 2);
     expect(roof.depth).toBeCloseTo(79.29, 2);
   });
+
+  it('shows those dimensions on the plan image', () => {
+    const drawn = planSvg(sheet);
+    const main = part(sheet.parts, 'main_2story');
+    const bay = part(sheet.parts, 'left_bay_polygon');
+    expect(drawn.width).toBe(3000);
+    expect(drawn.svg).toContain(`id="part-${main.slug}"`);
+    expect(group(drawn.svg, `part-${main.slug}`)).toContain(formatFeetInches(main.lengthFt));
+    expect(group(drawn.svg, `part-${main.slug}`)).toContain(formatFeetInches(main.widthFt));
+    expect(group(drawn.svg, `part-${main.slug}`)).toContain(formatFeetInches(20));
+    expect(group(drawn.svg, `part-${main.slug}`)).toContain(formatFeetInches(37.5));
+    expect(group(drawn.svg, `part-${main.slug}`)).toContain('11/12');
+    const bayText = `${group(drawn.svg, `part-${bay.slug}`)}\n${group(drawn.svg, 'legend')}`;
+    expect(bayText).toContain('left_bay_polygon');
+    expect(bayText).toContain('polygon');
+    expect(bayText).toContain(formatFeetInches(bay.lengthFt));
+    expect(bayText).toContain(formatFeetInches(bay.widthFt));
+    const roof = materialSize(spec, ROOF_MATERIAL);
+    expect(textById(drawn.svg, 'overall-roof-width')).toContain(formatFeetInches(roof.width));
+    expect(textById(drawn.svg, 'overall-roof-depth')).toContain(formatFeetInches(roof.depth));
+    expect(textById(drawn.svg, 'overall-wall-width')).toContain(formatFeetInches(sheet.wall.widthFt));
+    expect(textById(drawn.svg, 'overall-wall-depth')).toContain(formatFeetInches(sheet.wall.depthFt));
+    expect(drawn.svg).toContain('>Front<');
+  });
 });
+
+function group(svg: string, id: string): string {
+  const start = svg.indexOf(`<g id="${id}">`);
+  const end = svg.indexOf('</g>', start);
+  return start < 0 || end < 0 ? '' : svg.slice(start, end);
+}
+
+function textById(svg: string, id: string): string {
+  const match = svg.match(new RegExp(`<text id="${id}"[^>]*>([^<]*)</text>`));
+  return match?.[1] ?? '';
+}
 
 describe('one-wing plan sheet', () => {
   const sheet = planSheet(singleWing(SAMPLE_HOUSE), 'House');
