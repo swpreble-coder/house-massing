@@ -250,14 +250,17 @@ export function renderPreview(
   parsed: ParsedObj,
   width = 1400,
   height = 900,
-  view: 'front' | 'back' | 'top' = 'back',
+  view: 'front' | 'back' | 'rear' | 'top' = 'back',
 ): PreviewImage {
   if (parsed.vertices.length === 0 || parsed.faces.length === 0) {
     throw new Error('parsed OBJ has no faces to draw');
   }
 
   const center = centroid(parsed.vertices);
-  const back = view === 'top' ? ([0, 1, 0] as Vec3) : normalize(view === 'front' ? [0.72, 0.48, 1] : [0.72, 0.48, -1]);
+  const back =
+    view === 'top'
+      ? ([0, 1, 0] as Vec3)
+      : normalize(view === 'front' ? [0.72, 0.48, 1] : view === 'rear' ? [0, 0.42, -1] : [0.72, 0.48, -1]);
   const right = view === 'top' ? ([-1, 0, 0] as Vec3) : normalize(cross([0, 1, 0], back));
   const up = view === 'top' ? ([0, 0, 1] as Vec3) : cross(back, right);
 
