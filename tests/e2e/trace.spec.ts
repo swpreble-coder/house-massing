@@ -328,11 +328,12 @@ test('traced roof and openings are in the exported house', async ({ page }) => {
     downloads.push({ name: download.suggestedFilename(), body: readFileSync(path, 'utf8') });
   });
   await page.getByRole('button', { name: 'Download house.obj' }).click();
-  await expect.poll(() => downloads.length).toBe(2);
+  await expect.poll(() => downloads.length).toBe(3);
 
   const obj = downloads.find((file) => file.name === 'house.obj');
   const mtl = downloads.find((file) => file.name === 'house.mtl');
-  if (!obj || !mtl) throw new Error('house.obj and house.mtl did not both download');
+  const png = downloads.find((file) => file.name === 'house-plan.png');
+  if (!obj || !mtl || !png) throw new Error('house.obj, house.mtl, and house-plan.png did not all download');
   const parsed = parseObj(obj.body);
   for (const name of parsed.materials) {
     expect(mtl.body).toContain(`newmtl ${name}`);

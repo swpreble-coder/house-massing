@@ -34,6 +34,8 @@ import {
   type WingSpec,
 } from './geometry/massing';
 import { formatFeet, type BoxDimensions } from './measure/scale';
+import { planSheet } from './plan/sheet';
+import { planSvg } from './plan/svg';
 import { mountCheck } from './checkView';
 import { mountPhotos, type TraceUpdate, type TracedOpening } from './photos';
 import { mountPreview } from './preview';
@@ -65,6 +67,7 @@ const partList = required<HTMLDivElement>('part-list');
 const exportNote = required<HTMLParagraphElement>('export-note');
 const formError = required<HTMLParagraphElement>('form-error');
 const exportButton = required<HTMLButtonElement>('export');
+const exportPlanButton = required<HTMLButtonElement>('export-plan');
 const removeButton = required<HTMLButtonElement>('remove-part');
 const viewCaption = required<HTMLParagraphElement>('view-caption');
 const form = required<HTMLFormElement>('dims');
@@ -513,7 +516,7 @@ function refresh() {
   if (error) {
     formError.hidden = false;
     formError.textContent = error;
-    exportButton.disabled = true;
+    setExports(false);
     return;
   }
 
@@ -524,12 +527,12 @@ function refresh() {
   } catch (caught) {
     formError.hidden = false;
     formError.textContent = caught instanceof Error ? caught.message : 'The house could not be built.';
-    exportButton.disabled = true;
+    setExports(false);
     return;
   }
 
   formError.hidden = true;
-  exportButton.disabled = false;
+  setExports(true);
   const bounds = meshBounds(mesh.vertices);
   const sizeX = (bounds.max[0] - bounds.min[0]) * CM_PER_FOOT;
   const sizeY = (bounds.max[1] - bounds.min[1]) * CM_PER_FOOT;
@@ -604,8 +607,16 @@ function markOpenings(wing: WingModel) {
   }
 }
 
+function setExports(on: boolean) {
+  exportButton.disabled = !on;
+  exportPlanButton.disabled = !on;
+}
+
 function download(filename: string, contents: string) {
-  const blob = new Blob([contents], { type: 'text/plain' });
+  downloadBlob(filename, new Blob([contents], { type: 'text/plain' }));
+}
+
+function downloadBlob(filename: string, blob: Blob) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
@@ -614,6 +625,40 @@ function download(filename: string, contents: string) {
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+function planTitle(): string {
+  return lockedSpec ? 'house 95x79' : 'House';
+}
+
+function loadImage(url: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error('The plan image could not be drawn.'));
+    image.src = url;
+  });
+}
+
+async function planPng(spec: MassingSpec): Promise<Blob> {
+  const drawn = planSvg(planSheet(spec, planTitle()));
+  const url = URL.createObjectURL(new Blob([drawn.svg], { type: 'image/svg+xml;charset=utf-8' }));
+  try {
+    const image = await loadImage(url);
+    const canvas = document.createElement('canvas');
+    canvas.width = drawn.width;
+    canvas.height = drawn.height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('The plan image could not be drawn.');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(image, 0, 0, drawn.width, drawn.height);
+    const png = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
+    if (!png) throw new Error('The plan image could not be drawn.');
+    return png;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
 
 function legend(row: OpeningRow): string {
@@ -1064,16 +1109,39 @@ function renderOutline() {
   });
 }
 
-exportButton.addEventListener('click', () => {
-  if (!lockedSpec && pullForm()) return;
+function currentSpec(): MassingSpec | null {
+  if (!lockedSpec && pullForm()) return null;
   const spec = lockedSpec ?? massingFromModels();
   try {
     buildMassing(spec);
   } catch {
-    return;
+    return null;
   }
+  return spec;
+}
+
+function savePlan(spec: MassingSpec) {
+  void planPng(spec).then(
+    (png) => downloadBlob('house-plan.png', png),
+    () => {
+      formError.hidden = false;
+      formError.textContent = 'The plan image could not be drawn.';
+    },
+  );
+}
+
+exportButton.addEventListener('click', () => {
+  const spec = currentSpec();
+  if (!spec) return;
   download('house.obj', toMassingObj(spec, 'house.mtl'));
   setTimeout(() => download('house.mtl', toMassingMtl(spec)), 200);
+  savePlan(spec);
+});
+
+exportPlanButton.addEventListener('click', () => {
+  const spec = currentSpec();
+  if (!spec) return;
+  savePlan(spec);
 });
 
 const photos = mountPhotos(applyTrace);

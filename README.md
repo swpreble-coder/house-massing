@@ -29,7 +29,10 @@ Regenerate the samples and the preview images:
 ```sh
 npm run samples
 npm run preview
+npm run plan -- samples/house_95x79.json
 ```
+
+`npm run plan` writes a top-down plan PNG beside the house file. The page download includes that PNG with the OBJ.
 
 ## Samples
 
