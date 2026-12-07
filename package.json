@@ -10,6 +10,7 @@
     "test:e2e": "playwright test",
     "samples": "vite-node scripts/write-samples.ts",
     "preview": "vite-node scripts/render-preview.ts",
+    "plan": "vite-node scripts/plan-png.ts",
     "keypoints": "vite-node scripts/keypoints.ts",
     "match": "vite-node scripts/match.ts"
   },
@@ -19,6 +20,7 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.65.2",
+    "@resvg/resvg-js": "^2.6.2",
     "@types/node": "^26.6.11",
     "@types/three": "^0.187.0",
     "typescript": "^7.0.2",

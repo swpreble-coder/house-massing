@@ -150,8 +150,11 @@
         </div>
         <p id="export-note" class="note"></p>
         <p id="form-error" class="note" hidden>Enter a width, depth, and wall height greater than zero.</p>
-        <button id="export" type="button">Download house.obj</button>
-        <p class="note">Also downloads house.mtl. The file is centimeters, Y-up. Nothing is uploaded.</p>
+        <div class="export-actions">
+          <button id="export" type="button">Download house.obj</button>
+          <button id="export-plan" type="button">Export plan PNG</button>
+        </div>
+        <p class="note">Also downloads house.mtl and a dimensioned plan PNG. The model is centimeters, Y-up. Nothing is uploaded.</p>
       </form>
 
       <section class="panel photos" aria-label="Reference photos">

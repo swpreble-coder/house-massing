@@ -426,7 +426,7 @@ function houseOf(wing: WingSpec): HouseSpec {
   };
 }
 
-function chimneyTop(spec: MassingSpec, chimney: ChimneySpec): number {
+export function chimneyTop(spec: MassingSpec, chimney: ChimneySpec): number {
   let peak = 0;
   for (const wing of spec.wings) {
     const cx = wing.x + wing.width / 2;
