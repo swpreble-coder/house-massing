@@ -17,6 +17,12 @@ npm run dev
 
 Open the URL Vite prints.
 
+## Hosting on GitHub Pages
+
+One-time setup: in the repo, open Settings > Pages and set Source to GitHub Actions. A push to `main` then publishes the site.
+
+Pages on a private repo requires a paid GitHub plan. The published site is publicly reachable by URL: https://swpreble-coder.github.io/house-massing/
+
 ## Tests
 
 ```sh
