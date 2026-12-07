@@ -474,7 +474,7 @@ function houseOf(wing: WingSpec): HouseSpec {
   };
 }
 
-function chimneyTop(spec: MassingSpec, chimney: ChimneySpec): number {
+export function chimneyTop(spec: MassingSpec, chimney: ChimneySpec): number {
   let peak = 0;
   for (const wing of spec.wings) {
     const cx = wing.x + wing.width / 2;
@@ -1065,7 +1065,7 @@ function materialBlock(name: string, ka: Vec3, kd: Vec3): string {
   ].join('\n');
 }
 
-function slug(name: string): string {
+export function slug(name: string): string {
   const clean = name.trim().replace(/\s+/g, '_').replace(/[^A-Za-z0-9_-]/g, '');
   return clean || 'part';
 }
