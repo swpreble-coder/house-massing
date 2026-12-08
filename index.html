@@ -10,47 +10,46 @@
   <body>
     <header>
       <h1>House massing</h1>
-      <p>Scale a photo or type the size in feet. A house is one or more wings, plus chimneys and decks. The download is centimeters, Y-up, for Structure Studios.</p>
+      <p>Trace a scaled photo, then Create Model. Edit a part and click Refresh Model. The download is centimeters, Y-up, for Structure Studios.</p>
     </header>
     <main>
-      <form id="dims" class="panel" autocomplete="off">
-        <div id="parts">
-          <h2>Parts</h2>
-          <div id="part-list"></div>
-          <div class="opening-actions">
-            <button id="add-wing" type="button">Add wing</button>
-            <button id="add-chimney" type="button">Add chimney</button>
-            <button id="add-deck" type="button">Add deck</button>
-            <button id="add-stair" type="button">Add stairs</button>
-            <button id="remove-part" type="button">Remove</button>
-          </div>
-        </div>
+      <section id="model" class="panel" aria-label="Model">
+        <h2>Model</h2>
+        <p id="model-empty" class="note">No model yet. Trace the photos, then Create Model. Or add a part.</p>
+        <div id="part-list"></div>
+        <div id="part-fields" hidden>
         <label>
           Name
           <input id="part-name" type="text" autocomplete="off" />
         </label>
         <label>
           Width (ft)
+          <span class="source-mark" hidden>default, not measured</span>
           <input id="width" type="number" min="0" step="any" />
         </label>
         <label id="depth-field">
           Depth (ft)
+          <span class="source-mark" hidden>default, not measured</span>
           <input id="depth" type="number" min="0" step="any" />
         </label>
         <label id="plan-x-field">
           From left (ft)
+          <span class="source-mark" hidden>default, not measured</span>
           <input id="plan-x" type="number" step="any" />
         </label>
         <label id="plan-z-field">
           From front (ft)
+          <span class="source-mark" hidden>default, not measured</span>
           <input id="plan-z" type="number" step="any" />
         </label>
         <label id="height-field">
           Wall height (ft)
+          <span class="source-mark" hidden>default, not measured</span>
           <input id="height" type="number" min="0" step="any" />
         </label>
         <label id="roof-field">
           Roof
+          <span class="source-mark" hidden>default, not measured</span>
           <select id="roof">
             <option value="gable">Gable</option>
             <option value="hip">Hip</option>
@@ -60,10 +59,12 @@
         </label>
         <label id="pitch-field">
           Pitch (rise per 12)
+          <span class="source-mark" hidden>default, not measured</span>
           <input id="pitch" type="number" min="0" step="any" />
         </label>
         <label id="ridge-field">
           Ridge direction
+          <span class="source-mark" hidden>default, not measured</span>
           <select id="ridge">
             <option value="z">Along the depth</option>
             <option value="x">Along the width</option>
@@ -71,6 +72,7 @@
         </label>
         <label id="overhang-field">
           Overhang (ft)
+          <span class="source-mark" hidden>default, not measured</span>
           <input id="overhang" type="number" min="0" step="any" />
         </label>
         <label id="rise-field" hidden>
@@ -148,6 +150,15 @@
             <button id="add-door" type="button">Add door</button>
           </div>
         </div>
+        </div>
+        <div class="opening-actions">
+          <button id="add-wing" type="button">Add wing</button>
+          <button id="add-chimney" type="button">Add chimney</button>
+          <button id="add-deck" type="button">Add deck</button>
+          <button id="add-stair" type="button">Add stairs</button>
+        </div>
+        <button id="refresh-model" type="button">Refresh Model</button>
+        <p id="model-dirty" class="note" hidden>Edits are not in the model yet. Click Refresh Model.</p>
         <p id="export-note" class="note"></p>
         <p id="form-error" class="note" hidden>Enter a width, depth, and wall height greater than zero.</p>
         <div class="export-actions">
@@ -155,7 +166,7 @@
           <button id="export-plan" type="button">Export plan PNG</button>
         </div>
         <p class="note">Also downloads house.mtl and a dimensioned plan PNG. The model is centimeters, Y-up. Nothing is uploaded.</p>
-      </form>
+      </section>
 
       <section class="panel photos" aria-label="Reference photos">
         <h2>Reference photos</h2>
@@ -187,7 +198,10 @@
             <svg id="trace-overlay"></svg>
           </div>
           <ul id="measure-list"></ul>
-          <p class="note">A line sets width, depth, wall height, eave height, or ridge height. A rectangle sets a window or a door. The fields stay editable.</p>
+          <datalist id="part-labels"></datalist>
+          <button id="create-model" type="button">Create Model</button>
+          <p id="create-error" class="note error" hidden></p>
+          <p class="note">Tag each line with a part and what it measures. Create Model averages repeated measurements and fills the part list.</p>
         </div>
       </section>
 

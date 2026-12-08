@@ -37,8 +37,8 @@ export const MEASURE_ROLES: readonly { id: MeasureRole; label: string; kind: 'bo
   { id: 'width', label: 'Width', kind: 'box' },
   { id: 'depth', label: 'Depth', kind: 'box' },
   { id: 'wall-height', label: 'Wall height', kind: 'box' },
-  { id: 'eave', label: 'Eave', kind: 'later' },
-  { id: 'ridge', label: 'Ridge', kind: 'later' },
+  { id: 'eave', label: 'Eave height', kind: 'later' },
+  { id: 'ridge', label: 'Ridge height', kind: 'later' },
   { id: 'window', label: 'Window', kind: 'later' },
   { id: 'door', label: 'Door', kind: 'later' },
 ];

@@ -1,19 +1,17 @@
 import { formatNumber } from './geometry/box';
 import type { WallId } from './geometry/house';
+import type { ScaledPhoto } from './measure/createModel';
+import { DEFAULT_PART } from './measure/createModel';
 import {
   MEASURE_ROLES,
-  collectMeasures,
   feetPerPixel,
   fitContain,
   imagePointFromClient,
   isMeasureRole,
-  measureRect,
-  mergeBoxDimensions,
   parseLengthFeet,
   pixelsToFeet,
   shapeSpans,
   snapPixel,
-  type BoxDimensions,
   type LineShape,
   type MeasureRole,
   type Point,
@@ -27,26 +25,11 @@ interface Trace {
   shape: TraceShape;
   role: MeasureRole | null;
   wall: WallId | null;
-}
-
-export interface TracedOpening {
-  traceId: string;
-  kind: 'window' | 'door';
-  wall: WallId;
-  width: number;
-  height: number;
-  offset: number;
-  sill: number;
-}
-
-export interface TraceUpdate {
-  box: BoxDimensions;
-  ridgeHeight?: number;
-  openings: TracedOpening[];
+  part: string;
 }
 
 export interface PhotoController {
-  clearTrace(traceId: string): void;
+  snapshot(): ScaledPhoto[];
 }
 
 interface Photo {
@@ -67,7 +50,7 @@ function required<T extends Element>(id: string): T {
   return node as unknown as T;
 }
 
-export function mountPhotos(onChange: (update: TraceUpdate) => void): PhotoController {
+export function mountPhotos(): PhotoController {
   const fileInput = required<HTMLInputElement>('photos');
   const photoList = required<HTMLDivElement>('photo-list');
   const photoEmpty = required<HTMLParagraphElement>('photo-empty');
@@ -109,66 +92,18 @@ export function mountPhotos(onChange: (update: TraceUpdate) => void): PhotoContr
     return feetPerPixel(pixels, photo.referenceFeet);
   }
 
-  function publish() {
-    const measured = photos.map((photo) => collectMeasures(photo.traces, photoScale(photo)));
-    let ridgeHeight: number | undefined;
-    for (const part of measured) {
-      if (part.ridgeHeight !== undefined) ridgeHeight = part.ridgeHeight;
-    }
-    onChange({
-      box: mergeBoxDimensions(measured),
-      ridgeHeight,
-      openings: tracedOpenings(),
-    });
-  }
-
-  function tracedOpenings(): TracedOpening[] {
-    const openings: TracedOpening[] = [];
+  function snapshot(): ScaledPhoto[] {
+    const result: ScaledPhoto[] = [];
     for (const photo of photos) {
       const scale = photoScale(photo);
       if (scale === null) continue;
-      for (const trace of photo.traces) {
-        if ((trace.role !== 'window' && trace.role !== 'door') || !trace.wall) continue;
-        const spans = shapeSpans(trace.shape).map((pixels) => pixelsToFeet(pixels, scale));
-        let width = spans[0];
-        let height = spans.length > 1 ? spans[1] : spans[0];
-        let offset = 0;
-        let sill = 0;
-        if (trace.shape.kind === 'rect') {
-          const placed = measureRect(trace.shape, scale, originFor(photo, trace.wall));
-          width = placed.width;
-          height = placed.height;
-          offset = placed.offset ?? 0;
-          sill = placed.sill ?? 0;
-        }
-        if (trace.role === 'door') sill = 0;
-        openings.push({
-          traceId: trace.id,
-          kind: trace.role,
-          wall: trace.wall,
-          width,
-          height,
-          offset,
-          sill,
-        });
-      }
+      const traces = photo.traces.flatMap((trace) => {
+        if (!trace.role) return [];
+        return [{ shape: trace.shape, role: trace.role, part: trace.part, wall: trace.wall }];
+      });
+      if (traces.length > 0) result.push({ scale, traces });
     }
-    return openings;
-  }
-
-  function originFor(photo: Photo, wall: WallId) {
-    const horizontalRole = wall === 'left' || wall === 'right' ? 'depth' : 'width';
-    let horizontal: TraceShape | null = null;
-    let vertical: TraceShape | null = null;
-    for (const trace of photo.traces) {
-      if (trace.role === horizontalRole) horizontal = trace.shape;
-      if (trace.role === 'wall-height' || trace.role === 'eave') vertical = trace.shape;
-    }
-    if (!horizontal || !vertical) return null;
-    return {
-      leftX: Math.min(horizontal.a.x, horizontal.b.x),
-      groundY: Math.max(vertical.a.y, vertical.b.y),
-    };
+    return result;
   }
 
   function showError(message: string) {
@@ -251,8 +186,8 @@ export function mountPhotos(onChange: (update: TraceUpdate) => void): PhotoContr
     traceHint.textContent = mode === 'scale'
       ? 'Drag a line over a known size, such as a 16 ft garage door or a 6\'8" front door.'
       : mode === 'rect'
-        ? 'Drag a rectangle around a window or a door, then assign the wall.'
-        : 'Drag a line along an edge, then assign it. Head-on photos are the most accurate.';
+        ? 'Drag a rectangle around a window or a door, then choose its part and wall.'
+        : 'Drag a line along an edge, then choose its part and what it measures.';
   }
 
   function renderThumbs() {
@@ -362,8 +297,26 @@ export function mountPhotos(onChange: (update: TraceUpdate) => void): PhotoContr
     }
   }
 
+  function renderPartLabels() {
+    const list = required<HTMLDataListElement>('part-labels');
+    const names = new Set<string>([DEFAULT_PART]);
+    for (const photo of photos) {
+      for (const trace of photo.traces) {
+        const name = trace.part.trim();
+        if (name) names.add(name);
+      }
+    }
+    list.replaceChildren();
+    for (const name of names) {
+      const option = document.createElement('option');
+      option.value = name;
+      list.append(option);
+    }
+  }
+
   function renderMeasures() {
     measureList.replaceChildren();
+    renderPartLabels();
     const photo = current();
     if (!photo) return;
     const scale = photoScale(photo);
@@ -373,6 +326,16 @@ export function mountPhotos(onChange: (update: TraceUpdate) => void): PhotoContr
       feet.className = 'measure-feet';
       const label = lengthLabel(trace.shape, scale);
       feet.textContent = label;
+      const part = document.createElement('input');
+      part.type = 'text';
+      part.className = 'part-label';
+      part.value = trace.part;
+      part.setAttribute('aria-label', `Part for ${label}`);
+      part.setAttribute('list', 'part-labels');
+      part.addEventListener('input', () => {
+        trace.part = part.value;
+        renderPartLabels();
+      });
       const select = document.createElement('select');
       select.setAttribute('aria-label', `Assign ${label}`);
       const empty = document.createElement('option');
@@ -390,7 +353,6 @@ export function mountPhotos(onChange: (update: TraceUpdate) => void): PhotoContr
         trace.role = isMeasureRole(select.value) ? select.value : null;
         if (trace.role !== 'window' && trace.role !== 'door') trace.wall = null;
         else if (!trace.wall) trace.wall = 'front';
-        publish();
         renderMeasures();
         renderOverlay();
       });
@@ -399,11 +361,10 @@ export function mountPhotos(onChange: (update: TraceUpdate) => void): PhotoContr
       remove.textContent = 'Remove';
       remove.addEventListener('click', () => {
         photo.traces = photo.traces.filter((item) => item.id !== trace.id);
-        publish();
         renderMeasures();
         renderOverlay();
       });
-      row.append(feet, select);
+      row.append(feet, part, select);
       if (trace.role === 'window' || trace.role === 'door') {
         const wall = document.createElement('select');
         wall.setAttribute('aria-label', `Wall for ${label}`);
@@ -417,14 +378,13 @@ export function mountPhotos(onChange: (update: TraceUpdate) => void): PhotoContr
         if (!trace.wall) trace.wall = 'front';
         wall.addEventListener('change', () => {
           trace.wall = wall.value as WallId;
-          publish();
           renderMeasures();
         });
         row.append(wall);
       } else if (trace.role === 'eave') {
         const note = document.createElement('span');
         note.className = 'later-note';
-        note.textContent = 'Sets the wall height';
+        note.textContent = 'Averaged into wall height';
         row.append(note);
       } else if (trace.role === 'ridge') {
         const note = document.createElement('span');
@@ -469,7 +429,6 @@ export function mountPhotos(onChange: (update: TraceUpdate) => void): PhotoContr
         traceImage.removeAttribute('src');
       }
     }
-    publish();
     renderThumbs();
     if (activeId) selectPhoto(activeId);
     else renderChrome();
@@ -485,15 +444,14 @@ export function mountPhotos(onChange: (update: TraceUpdate) => void): PhotoContr
     if (mode === 'scale') {
       photo.reference = { kind: 'line', a, b };
       scaleError.hidden = true;
-      if (photo.referenceFeet !== null) publish();
     } else if (mode === 'rect') {
       if (Math.abs(b.x - a.x) < 1 || Math.abs(b.y - a.y) < 1) {
         renderOverlay();
         return;
       }
-      photo.traces.push({ id: nextId(), shape: { kind: 'rect', a, b }, role: null, wall: null });
+      photo.traces.push({ id: nextId(), shape: { kind: 'rect', a, b }, role: null, wall: null, part: DEFAULT_PART });
     } else {
-      photo.traces.push({ id: nextId(), shape: { kind: 'line', a, b }, role: null, wall: null });
+      photo.traces.push({ id: nextId(), shape: { kind: 'line', a, b }, role: null, wall: null, part: DEFAULT_PART });
     }
     renderChrome();
     renderMeasures();
@@ -516,7 +474,6 @@ export function mountPhotos(onChange: (update: TraceUpdate) => void): PhotoContr
     photo.referenceFeet = feet;
     scaleError.hidden = true;
     mode = 'measure';
-    publish();
     renderChrome();
     renderMeasures();
     renderOverlay();
@@ -632,20 +589,5 @@ export function mountPhotos(onChange: (update: TraceUpdate) => void): PhotoContr
   });
   observer.observe(stage);
 
-  return {
-    clearTrace(traceId: string) {
-      for (const photo of photos) {
-        const trace = photo.traces.find((item) => item.id === traceId);
-        if (!trace) continue;
-        trace.role = null;
-        trace.wall = null;
-        publish();
-        if (photo.id === activeId) {
-          renderMeasures();
-          renderOverlay();
-        }
-        return;
-      }
-    },
-  };
+  return { snapshot };
 }

@@ -154,15 +154,21 @@ test('traced feet become the OBJ bounding box in centimeters', async ({ page }) 
     'Width',
     'Depth',
     'Wall height',
-    'Eave',
-    'Ridge',
+    'Eave height',
+    'Ridge height',
     'Window',
     'Door',
   ]);
   await page.getByLabel('Assign 30 ft').selectOption('width');
   await page.getByLabel('Assign 12 ft').selectOption('wall-height');
+  await expect(page.getByLabel('Part for 30 ft')).toHaveValue('Main');
+  await page.getByRole('button', { name: 'Create Model' }).click();
+  await expect(page.locator('summary')).toContainText('Main');
   await expect(page.locator('#width')).toHaveValue('30');
   await expect(page.locator('#height')).toHaveValue('12');
+  await expect(page.locator('label', { has: page.locator('#width') }).locator('.source-mark')).toBeHidden();
+  await expect(page.locator('label', { has: page.locator('#overhang') }).locator('.source-mark')).toBeVisible();
+  await expect(page.locator('#depth')).toHaveValue('100');
 
   await page.getByRole('button', { name: 'side.png' }).click();
   await expect(page.locator('#trace-title')).toHaveText('side.png');
@@ -176,7 +182,9 @@ test('traced feet become the OBJ bounding box in centimeters', async ({ page }) 
   await dragLine(page, stage, image, 40, 100, 440, 100);
   expect(await lineLength(page.locator('#trace-overlay line.trace'))).toBe(400);
   await page.getByLabel('Assign 40 ft').selectOption('depth');
+  await page.getByRole('button', { name: 'Create Model' }).click();
   await expect(page.locator('#depth')).toHaveValue('40');
+  await expect(page.locator('label', { has: page.locator('#depth') }).locator('.source-mark')).toBeHidden();
   await expect(page.locator('#view-caption')).toHaveText('30 ft wide × 40 ft deep × 12 ft walls, 6/12 gable');
   await expect(page.locator('#export-note')).toContainText('975.36 × 594.36 × 1280.16 cm');
   await page.locator('.photo-open img').last().evaluate((img: HTMLImageElement) => img.decode());
@@ -226,9 +234,62 @@ test('traced feet become the OBJ bounding box in centimeters', async ({ page }) 
   expect(minY).toBeCloseTo(0, 6);
   expect(minX).toBeCloseTo(-maxX, 6);
   expect(minZ).toBeCloseTo(-maxZ, 6);
+  expect(parsed.vertices.length).toBeGreaterThan(0);
+  expect(parsed.faces.length).toBeGreaterThan(0);
+  for (const face of parsed.faces) {
+    expect(face.verts.length).toBeGreaterThanOrEqual(3);
+    for (const index of face.verts) {
+      expect(index).toBeGreaterThanOrEqual(0);
+      expect(index).toBeLessThan(parsed.vertices.length);
+    }
+  }
+  console.log(`traced OBJ vertices ${parsed.vertices.length}, faces ${parsed.faces.length}`);
 
-  const imageOut = renderPreview(parsed);
+  await page.locator('#height').fill('15');
+  await expect(page.locator('#model-dirty')).toBeVisible();
+  await page.getByRole('button', { name: 'Refresh Model' }).click();
+  await expect(page.locator('#model-dirty')).toBeHidden();
+  await expect(page.locator('#view-caption')).toHaveText('30 ft wide × 40 ft deep × 15 ft walls, 6/12 gable');
+  await page.screenshot({ path: join(proof, 'create_model_ui.png'), fullPage: true });
+
+  const later: { name: string; body: string }[] = [];
+  page.on('download', async (download) => {
+    const path = await download.path();
+    if (!path) return;
+    later.push({ name: download.suggestedFilename(), body: readFileSync(path, 'utf8') });
+  });
+  await page.getByRole('button', { name: 'Download house.obj' }).click();
+  await expect.poll(() => later.filter((file) => file.name === 'house.obj').length).toBe(1);
+  const editedFile = later.find((file) => file.name === 'house.obj');
+  if (!editedFile) throw new Error('edited house.obj did not download');
+  const edited = parseObj(editedFile.body);
+  let editedMinY = Infinity;
+  let editedMaxY = -Infinity;
+  let editedMinX = Infinity;
+  let editedMaxX = -Infinity;
+  let editedMinZ = Infinity;
+  let editedMaxZ = -Infinity;
+  for (const [x, y, z] of edited.vertices) {
+    editedMinY = Math.min(editedMinY, y);
+    editedMaxY = Math.max(editedMaxY, y);
+    editedMinX = Math.min(editedMinX, x);
+    editedMaxX = Math.max(editedMaxX, x);
+    editedMinZ = Math.min(editedMinZ, z);
+    editedMaxZ = Math.max(editedMaxZ, z);
+  }
+  expect(edited.vertices.length).toBe(parsed.vertices.length);
+  expect(edited.faces.length).toBe(parsed.faces.length);
+  expect(editedMinY).toBeCloseTo(0, 6);
+  expect(editedMaxY - editedMinY).toBeCloseTo(22.5 * CM_PER_FOOT, 4);
+  expect(editedMaxX - editedMinX).toBeCloseTo(32 * CM_PER_FOOT, 4);
+  expect(editedMaxZ - editedMinZ).toBeCloseTo(42 * CM_PER_FOOT, 4);
+  console.log(
+    `edited wall height 15 ft bbox cm: Y ${editedMaxY - editedMinY} (was ${size[1]})`,
+  );
+
+  const imageOut = renderPreview(edited);
   writeFileSync(join(proof, 'traced_box_preview.png'), imageOut.png);
+  writeFileSync(join(proof, 'create_model_preview.png'), imageOut.png);
   expect(imageOut.drawnPixels).toBeGreaterThan(8000);
   console.log(`proof dir: ${proof}`);
 });
@@ -243,9 +304,6 @@ test('traced roof and openings are in the exported house', async ({ page }) => {
   writeFileSync(sidePath, drawSide());
 
   await page.goto('/');
-  while (await page.locator('.opening-remove').count()) {
-    await page.locator('.opening-remove').first().click();
-  }
   await expect(page.locator('.opening')).toHaveCount(0);
 
   await page.locator('#photos').setInputFiles([frontPath, sidePath]);
@@ -267,9 +325,6 @@ test('traced roof and openings are in the exported house', async ({ page }) => {
   await page.getByLabel('Assign 12 ft').nth(0).selectOption('wall-height');
   await page.getByLabel('Assign 12 ft').nth(1).selectOption('eave');
   await page.getByLabel('Assign 19.5 ft').selectOption('ridge');
-  await expect(page.locator('#width')).toHaveValue('30');
-  await expect(page.locator('#height')).toHaveValue('12');
-  await expect(page.locator('#pitch')).toHaveValue('6');
 
   await page.locator('#mode-rect').click();
   await expect(page.locator('#mode-rect')).toHaveAttribute('aria-pressed', 'true');
@@ -285,8 +340,6 @@ test('traced roof and openings are in the exported house', async ({ page }) => {
   await expect(page.getByLabel('Wall for 3 × 7 ft')).toHaveValue('front');
   await page.getByLabel('Assign 4 × 4 ft').selectOption('window');
   await expect(page.getByLabel('Wall for 4 × 4 ft')).toHaveValue('front');
-  await expect(page.getByRole('group', { name: 'Door on the front' })).toBeVisible();
-  await expect(page.getByRole('group', { name: 'Window on the front' })).toBeVisible();
 
   await page.screenshot({ path: join(proof, 'openings_front.png') });
 
@@ -306,20 +359,29 @@ test('traced roof and openings are in the exported house', async ({ page }) => {
   await expect(page.locator('#trace-overlay rect.trace')).toHaveAttribute('height', '30');
   await page.getByLabel('Assign 5 × 3 ft').selectOption('window');
   await page.getByLabel('Wall for 5 × 3 ft').selectOption('right');
+  await page.getByRole('button', { name: 'Create Model' }).click();
+  await expect(page.locator('#width')).toHaveValue('30');
+  await expect(page.locator('#height')).toHaveValue('12');
+  await expect(page.locator('#pitch')).toHaveValue('6');
   await expect(page.locator('#depth')).toHaveValue('40');
+  await expect(page.locator('label', { has: page.locator('#pitch') }).locator('.source-mark')).toBeHidden();
+  await expect(page.getByRole('group', { name: 'Door on the front' })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Window 1 on the front' })).toBeVisible();
   await expect(page.getByRole('group', { name: 'Window 2 on the right' })).toBeVisible();
   await page.screenshot({ path: join(proof, 'openings_side.png') });
 
   await page.locator('#overhang').fill('2');
+  await page.getByRole('button', { name: 'Refresh Model' }).click();
   await expect(page.locator('#roof-readout')).toContainText('Eave edge 11 ft');
   await page.getByRole('button', { name: 'Add window' }).click();
   await expect(page.locator('.opening')).toHaveCount(4);
   await page.locator('.opening-remove').last().click();
   await expect(page.locator('.opening')).toHaveCount(3);
   await page.locator('#overhang').fill('1');
+  await page.getByRole('group', { name: 'Door on the front' }).getByLabel('Width').fill('4');
+  await page.getByRole('button', { name: 'Refresh Model' }).click();
   await expect(page.locator('#roof-readout')).toContainText('Eave edge 11.5 ft');
   await expect(page.locator('#roof-readout')).toContainText('Ridge 19.5 ft');
-  await page.getByRole('group', { name: 'Door on the front' }).getByLabel('Width').fill('4');
 
   const downloads: { name: string; body: string }[] = [];
   page.on('download', async (download) => {
