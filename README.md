@@ -1,10 +1,10 @@
 # House massing
 
-A one-page tool that turns foot measurements into a house and downloads an OBJ for Structure Studios.
+A one-page tool that turns traced photos into a house and downloads an OBJ for Structure Studios.
 
-You type the width, depth, and wall height in feet, or you scale a photo and trace them. The roof is a gable, hip, shed, or flat lid. Pitch is rise per 12, the ridge runs along the width or the depth, and the overhang starts at 1 ft. A window or a door is a group of one or more units that share a sill and a head and sit side by side. You can trace one unit or type a group. A house can include more wings, a chimney, decks with any outline, and stairs. The preview updates as you edit. The file is centimeters (1 foot = 30.48 cm) and Y-up. Photos stay in the browser.
+Add a front or side photo. Drag a line over something of known size and enter that length in feet, including feet and inches such as 6'8". Then drag lines for the width, the wall height, the depth, the eave, or the ridge. Drag a rectangle for a window or a door and assign the wall. Each trace belongs to a part. The name starts as Main. **Create Model** turns those traces into parts. Edit a part, then click **Refresh Model**. The rules for that step are in `docs/create-model.md`.
 
-Add a front or side photo. Drag a line over something of known size and enter that length in feet, including feet and inches such as 6'8". Then drag lines for the width, the wall height, the depth, the eave, or the ridge. Drag a rectangle for a window or a door and assign the wall. Head-on photos are the most accurate. The page does not correct perspective.
+The roof is a gable, hip, shed, or flat lid. Pitch is rise per 12, the ridge runs along the width or the depth, and the overhang starts at 1 ft. A window or a door is a group of one or more units that share a sill and a head and sit side by side. You can trace one unit or type a group. A house can include more wings, a chimney, decks with any outline, and stairs. The file is centimeters (1 foot = 30.48 cm) and Y-up. Photos stay in the browser. Head-on photos are the most accurate. The page does not correct perspective.
 
 The wall height is the eave height where the roof meets the wall. The roof plane runs out past that line by the overhang and drops by overhang times the pitch. Shape rules, including the rules still waiting on Scott, are in `docs/shape-rules.md`.
 
