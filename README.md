@@ -23,6 +23,8 @@ One-time setup: in the repo, open Settings > Pages and set Source to GitHub Acti
 
 Pages on a private repo requires a paid GitHub plan. The published site is publicly reachable by URL: https://swpreble-coder.github.io/house-massing/
 
+A link can open a house directly. The fragment is `#spec=` plus the version 1 JSON in URL-safe base64, with no padding. Import, export, and reset are on the left. Edit a part, then click Refresh Model before downloading. The format, the limits, and a copyable example are in `docs/spec-format.md`.
+
 ## Tests
 
 ```sh
