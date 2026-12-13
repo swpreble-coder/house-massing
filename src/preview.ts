@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { faceNormal, type Vec3 } from './geometry/box';
+import { WALLS_MATERIAL, faceNormal, type Vec3 } from './geometry/box';
 import { cameraBasis, type Camera } from './photo/check';
 import { DOOR_MATERIAL, ROOF_MATERIAL, WINDOW_MATERIAL } from './geometry/house';
 import {
@@ -13,6 +13,14 @@ import {
   type MassingFace,
   type MassingSpec,
 } from './geometry/massing';
+import { dimensionLabels } from './orbit/labels';
+import {
+  STORY_COLOR_HEX,
+  bandWallFace,
+  faceHint,
+  wallStories,
+  type StoryColor,
+} from './orbit/stories';
 
 const COLORS: Record<string, number> = {
   walls: 0xdbd4c2,
@@ -24,6 +32,8 @@ const COLORS: Record<string, number> = {
   [POST_MATERIAL]: 0x7a5638,
   [RAILING_MATERIAL]: 0x8c948f,
 };
+
+const STORY_ORDER: readonly StoryColor[] = ['green', 'yellow', 'orange'];
 
 function geometryFor(
   vertices: readonly Vec3[],
@@ -43,10 +53,70 @@ function geometryFor(
       }
     }
   }
+  return bufferFrom(positions, normals);
+}
+
+function bufferFrom(positions: number[], normals: number[]): THREE.BufferGeometry {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
   return geometry;
+}
+
+function appendFan(positions: number[], normals: number[], points: readonly Vec3[], hint: Vec3) {
+  const normal = faceHint(points);
+  const flip = normal[0] * hint[0] + normal[1] * hint[1] + normal[2] * hint[2] < 0;
+  const ordered = flip ? [...points].reverse() : points;
+  const outward = flip ? ([-normal[0], -normal[1], -normal[2]] as Vec3) : normal;
+  for (let i = 1; i < ordered.length - 1; i++) {
+    for (const point of [ordered[0], ordered[i], ordered[i + 1]]) {
+      positions.push(point[0], point[1], point[2]);
+      normals.push(outward[0], outward[1], outward[2]);
+    }
+  }
+}
+
+function makeSprite(text: string, at: Vec3, houseSpan: number): THREE.Sprite {
+  const pixelScale = 2;
+  const fontPx = 48;
+  const padX = 22;
+  const padY = 12;
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('The dimension label could not be drawn');
+  const font = `650 ${fontPx}px sans-serif`;
+  ctx.font = font;
+  const width = Math.ceil(ctx.measureText(text).width + padX * 2);
+  const height = fontPx + padY * 2;
+  canvas.width = width * pixelScale;
+  canvas.height = height * pixelScale;
+  ctx.scale(pixelScale, pixelScale);
+  ctx.font = font;
+  ctx.beginPath();
+  ctx.roundRect(1.5, 1.5, width - 3, height - 3, height / 2);
+  ctx.fillStyle = 'rgba(28, 27, 25, 0.88)';
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = 'rgba(247, 246, 243, 0.95)';
+  ctx.stroke();
+  ctx.fillStyle = '#f7f6f3';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, width / 2, height / 2 + 1);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const material = new THREE.SpriteMaterial({
+    map: texture,
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+  });
+  const sprite = new THREE.Sprite(material);
+  const worldH = Math.min(3.4, Math.max(1.8, houseSpan * 0.05));
+  sprite.scale.set(worldH * (width / height), worldH, 1);
+  sprite.position.set(at[0], at[1], at[2]);
+  sprite.renderOrder = 3;
+  return sprite;
 }
 
 export interface FrameBox {
@@ -126,16 +196,66 @@ export function mountPreview(container: HTMLElement): PreviewController {
     scene.add(mesh);
     return mesh;
   });
+  const storyMeshes = STORY_ORDER.map((color) => {
+    const mesh = new THREE.Mesh(
+      new THREE.BufferGeometry(),
+      new THREE.MeshLambertMaterial({ color: STORY_COLOR_HEX[color] }),
+    );
+    mesh.name = `story-${color}`;
+    mesh.visible = false;
+    scene.add(mesh);
+    return mesh;
+  });
+  const bandLines = new THREE.LineSegments(
+    new THREE.BufferGeometry(),
+    new THREE.LineBasicMaterial({ color: 0x1c2820 }),
+  );
+  bandLines.name = 'story-bands';
+  bandLines.visible = false;
+  bandLines.renderOrder = 2;
+  scene.add(bandLines);
+  const labelGroup = new THREE.Group();
+  labelGroup.name = 'dimensions';
+  labelGroup.visible = false;
+  scene.add(labelGroup);
+
   const edgeMaterial = new THREE.LineBasicMaterial({ color: 0x3e3a34 });
   const edgeLines: THREE.LineSegments[] = [];
   let edgesOn = false;
+  let storyOn = false;
+  let dimsOn = false;
   let matched = false;
   let photoMode = false;
   let frameBox: FrameBox | null = null;
+  let fallbackFullscreen = false;
   const raycaster = new THREE.Raycaster();
 
   function render() {
     renderer.render(scene, camera);
+  }
+
+  function wallsMesh(): THREE.Mesh | undefined {
+    return parts.find((mesh) => mesh.name === WALLS_MATERIAL);
+  }
+
+  function showOverlays() {
+    const walls = wallsMesh();
+    if (walls) walls.visible = !storyOn;
+    for (const mesh of storyMeshes) mesh.visible = storyOn;
+    bandLines.visible = storyOn;
+    labelGroup.visible = dimsOn;
+    container.dataset.storyColors = storyOn ? 'on' : 'off';
+    container.dataset.dimensions = dimsOn ? 'on' : 'off';
+  }
+
+  function edgeTargets(): THREE.Mesh[] {
+    const meshes: THREE.Mesh[] = [];
+    for (const mesh of parts) {
+      if (mesh.name === WALLS_MATERIAL && storyOn) continue;
+      meshes.push(mesh);
+    }
+    if (storyOn) meshes.push(...storyMeshes);
+    return meshes;
   }
 
   function rebuildEdges() {
@@ -144,12 +264,88 @@ export function mountPreview(container: HTMLElement): PreviewController {
       scene.remove(line);
     }
     edgeLines.length = 0;
-    for (const mesh of parts) {
+    const show = edgesOn || storyOn;
+    for (const mesh of edgeTargets()) {
+      const count = mesh.geometry.getAttribute('position')?.count ?? 0;
+      if (count === 0) continue;
       const line = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry, 20), edgeMaterial);
-      line.visible = edgesOn;
+      line.visible = show;
       scene.add(line);
       edgeLines.push(line);
     }
+  }
+
+  function clearLabels() {
+    for (const child of [...labelGroup.children]) {
+      labelGroup.remove(child);
+      if (!(child instanceof THREE.Sprite)) continue;
+      const material = child.material;
+      if (material instanceof THREE.SpriteMaterial) {
+        material.map?.dispose();
+        material.dispose();
+      }
+    }
+  }
+
+  function rebuildLabels(spec: MassingSpec) {
+    clearLabels();
+    const span = Math.max(size.width, size.depth, size.height, 1);
+    const labels = dimensionLabels(spec);
+    for (const label of labels) labelGroup.add(makeSprite(label.text, label.at, span));
+    container.dataset.dimensionCount = String(labels.length);
+  }
+
+  function fillStory(spec: MassingSpec, vertices: readonly Vec3[], faces: readonly MassingFace[]) {
+    const table = wallStories(spec);
+    const span = new Map<string, { min: number; max: number }>();
+    for (const face of faces) {
+      if (face.material !== WALLS_MATERIAL) continue;
+      const box = span.get(face.object) ?? { min: Infinity, max: -Infinity };
+      for (const index of face.verts) {
+        const y = vertices[index][1];
+        box.min = Math.min(box.min, y);
+        box.max = Math.max(box.max, y);
+      }
+      span.set(face.object, box);
+    }
+
+    const buckets: Record<StoryColor, { positions: number[]; normals: number[] }> = {
+      green: { positions: [], normals: [] },
+      yellow: { positions: [], normals: [] },
+      orange: { positions: [], normals: [] },
+    };
+    const lines: number[] = [];
+    for (const face of faces) {
+      if (face.material !== WALLS_MATERIAL) continue;
+      const poly = face.verts.map((index) => vertices[index]);
+      const measured = span.get(face.object);
+      const known = table.get(face.object);
+      const baseY = measured?.min ?? 0;
+      const height = known?.height ?? Math.max(0, (measured?.max ?? 0) - baseY);
+      const hint = faceHint(poly);
+      const banded = bandWallFace(poly, height, baseY, known?.storyOffset);
+      for (const piece of banded.pieces) {
+        const bucket = buckets[piece.color];
+        appendFan(bucket.positions, bucket.normals, piece.points, hint);
+      }
+      const lift = 0.04;
+      for (const [a, b] of banded.cuts) {
+        lines.push(
+          a[0] + hint[0] * lift, a[1] + hint[1] * lift, a[2] + hint[2] * lift,
+          b[0] + hint[0] * lift, b[1] + hint[1] * lift, b[2] + hint[2] * lift,
+        );
+      }
+    }
+
+    for (const mesh of storyMeshes) {
+      const color = mesh.name.slice('story-'.length) as StoryColor;
+      mesh.geometry.dispose();
+      mesh.geometry = bufferFrom(buckets[color].positions, buckets[color].normals);
+    }
+    bandLines.geometry.dispose();
+    const lineGeo = new THREE.BufferGeometry();
+    lineGeo.setAttribute('position', new THREE.Float32BufferAttribute(lines, 3));
+    bandLines.geometry = lineGeo;
   }
 
   function placeCamera(next: Camera, aspect: number) {
@@ -207,6 +403,90 @@ export function mountPreview(container: HTMLElement): PreviewController {
     render();
   }
 
+  function button(id: string): HTMLButtonElement {
+    const node = container.querySelector<HTMLButtonElement>(`#${id}`);
+    if (!node) throw new Error(`missing #${id}`);
+    return node;
+  }
+
+  const storyButton = button('story-colors');
+  const dimButton = button('dimensions');
+  const fullButton = button('fullscreen');
+
+  function fullscreenOn(): boolean {
+    return document.fullscreenElement === container || fallbackFullscreen;
+  }
+
+  function syncFullscreen() {
+    const on = fullscreenOn();
+    container.dataset.fullscreen = on ? 'on' : 'off';
+    fullButton.setAttribute('aria-pressed', on ? 'true' : 'false');
+    fullButton.textContent = on ? 'Exit Full Screen' : 'Full Screen';
+  }
+
+  async function toggleFullscreen() {
+    if (fullscreenOn()) {
+      fallbackFullscreen = false;
+      container.classList.remove('orbit-fallback-fullscreen');
+      if (document.fullscreenElement === container) {
+        try {
+          await document.exitFullscreen();
+        } catch {
+          // The browser already left full screen.
+        }
+      }
+      syncFullscreen();
+      layout();
+      return;
+    }
+    let native = false;
+    if (typeof container.requestFullscreen === 'function') {
+      try {
+        await container.requestFullscreen();
+        native = true;
+      } catch {
+        native = false;
+      }
+    }
+    fallbackFullscreen = !native;
+    container.classList.toggle('orbit-fallback-fullscreen', fallbackFullscreen);
+    syncFullscreen();
+    layout();
+    requestAnimationFrame(() => layout());
+  }
+
+  storyButton.addEventListener('click', () => {
+    storyOn = !storyOn;
+    storyButton.setAttribute('aria-pressed', storyOn ? 'true' : 'false');
+    showOverlays();
+    rebuildEdges();
+    render();
+  });
+  dimButton.addEventListener('click', () => {
+    dimsOn = !dimsOn;
+    dimButton.setAttribute('aria-pressed', dimsOn ? 'true' : 'false');
+    showOverlays();
+    render();
+  });
+  fullButton.addEventListener('click', () => {
+    void toggleFullscreen();
+  });
+  document.addEventListener('fullscreenchange', () => {
+    if (document.fullscreenElement !== container) fallbackFullscreen = false;
+    container.classList.toggle('orbit-fallback-fullscreen', fallbackFullscreen);
+    syncFullscreen();
+    layout();
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || !fallbackFullscreen) return;
+    fallbackFullscreen = false;
+    container.classList.remove('orbit-fallback-fullscreen');
+    syncFullscreen();
+    layout();
+  });
+  showOverlays();
+  syncFullscreen();
+
   const observer = new ResizeObserver(() => layout());
   observer.observe(container);
   controls.addEventListener('change', render);
@@ -222,12 +502,15 @@ export function mountPreview(container: HTMLElement): PreviewController {
         mesh.geometry.dispose();
         mesh.geometry = geometryFor(house.vertices, house.faces, mesh.name);
       }
+      fillStory(spec, house.vertices, house.faces);
+      rebuildLabels(spec);
+      showOverlays();
       rebuildEdges();
       if (!matched) frame();
       render();
     },
     setOpacity(opacity) {
-      for (const mesh of parts) {
+      for (const mesh of [...parts, ...storyMeshes]) {
         const material = mesh.material;
         if (!(material instanceof THREE.MeshLambertMaterial)) continue;
         material.opacity = opacity;
@@ -238,7 +521,7 @@ export function mountPreview(container: HTMLElement): PreviewController {
     },
     setEdges(on) {
       edgesOn = on;
-      for (const line of edgeLines) line.visible = on;
+      for (const line of edgeLines) line.visible = on || storyOn;
       render();
     },
     setPhotoMode(on) {
@@ -277,26 +560,35 @@ export function mountPreview(container: HTMLElement): PreviewController {
         ),
         camera,
       );
-      const hits = raycaster.intersectObjects(parts, false);
+      const targets = [...parts, ...storyMeshes].filter((mesh) => mesh.visible);
+      const hits = raycaster.intersectObjects(targets, false);
       if (hits.length === 0) return null;
       const point = hits[0].point;
       return [point.x, point.y, point.z];
     },
     capture(next, width, height) {
       const canvas = renderer.domElement;
+      const storyWas = storyOn;
+      const dimsWere = dimsOn;
+      const gridWas = grid.visible;
+      const edgesWere = edgesOn;
       renderer.setPixelRatio(1);
       renderer.setSize(width, height, false);
       renderer.setClearColor(0xe6eaec, 1);
-      const gridWas = grid.visible;
-      const edgesWere = edgesOn;
       grid.visible = false;
+      storyOn = false;
+      dimsOn = false;
+      showOverlays();
       for (const line of edgeLines) line.visible = false;
       placeCamera(next, width / height);
       renderer.render(scene, camera);
       return new Promise((resolve, reject) => {
         canvas.toBlob((blob) => {
+          storyOn = storyWas;
+          dimsOn = dimsWere;
           grid.visible = photoMode ? false : gridWas;
-          for (const line of edgeLines) line.visible = edgesWere;
+          showOverlays();
+          for (const line of edgeLines) line.visible = edgesWere || storyOn;
           renderer.setClearColor(0xe6eaec, photoMode ? 0 : 1);
           if (!matched) camera.matrixAutoUpdate = true;
           if (matched) controls.enabled = false;

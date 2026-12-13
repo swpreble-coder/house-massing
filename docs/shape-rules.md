@@ -208,3 +208,25 @@ A short hip may sit between a taller block and a bay. Its eave is its own height
 ## Later
 
 Not a rule. More complex roofs (intersecting wings, valleys, dormers) may need refining later.
+
+## Orbit view colors and dimensions
+
+Confirmed 2026-12-13. Scott cannot use a `.mtl` file in Structure Studios. Story colors and 3D dimension labels belong in the Orbit view. They are overlays on that view. They do not change the OBJ, the MTL, or the plan PNG.
+
+Story colors, when the Orbit view has them on:
+
+- Green is the ground floor, the 1st story.
+- Yellow is the 2nd story.
+- Orange is the 3rd story, and any story above the 3rd.
+
+A wing is banded from its wall height. The bands are equal horizontal slices of that height.
+
+- A wall at most 14 ft is one story. The whole wall is one color.
+- A wall above 14 ft and at most 24 ft is two stories. The bottom half is the lower story. The top half is the next.
+- A wall above 24 ft is three stories, in three equal bands.
+
+A gable or other wall above the eave keeps the color of the top band. The roof keeps its own color.
+
+The view reads `baseY` from the lowest point of that wing's walls. A base on the ground starts at the 1st story. A base above the ground, and at most 14 ft, starts at the 2nd story. A base above 14 ft starts at the 3rd story. An explicit story offset overrides the base. The offset counts stories above the ground floor: 0 is the 1st story, 1 is the 2nd, and 2 or more starts at the 3rd. The offset is not a field in the house file, and it is not in the OBJ.
+
+Dimension labels, when the Orbit view has them on, show each wing's width, depth, and wall height beside that box. Whole feet are written `36'`. A length that needs inches is written `6'-8"`, the same inch rounding as the plan sheet. The labels are not in the OBJ.
