@@ -31,8 +31,24 @@ import {
   type MassingSpec,
   type PlanPoint,
   type PostKind,
-  type WingSpec,
 } from './geometry/massing';
+import type { PlanPartSpec } from './geometry/planPart';
+import {
+  decodeSpecHash,
+  encodeSpec,
+  houseSpecFromMassing,
+  houseSpecToJson,
+  parseHouseSpec,
+  readSpecHash,
+  specPageUrlFromLocation,
+  specToMassing,
+  type HouseSpecFile,
+  type SpecChimney,
+  type SpecDeck,
+  type SpecPlanPart,
+  type SpecStair,
+  type SpecWing,
+} from './spec';
 import { formatFeet, type BoxDimensions } from './measure/scale';
 import { planSheet } from './plan/sheet';
 import { planSvg } from './plan/svg';
@@ -81,6 +97,17 @@ const stairRiseInput = required<HTMLInputElement>('stair-rise');
 const stairTreadInput = required<HTMLInputElement>('stair-tread');
 const headingSelect = required<HTMLSelectElement>('heading');
 const stairRailInput = required<HTMLInputElement>('stair-rail');
+const partFields = required<HTMLDivElement>('part-fields');
+const specStatus = required<HTMLParagraphElement>('spec-status');
+const specError = required<HTMLParagraphElement>('spec-error');
+const refreshHint = required<HTMLParagraphElement>('refresh-hint');
+const partNote = required<HTMLParagraphElement>('part-note');
+const importDialog = required<HTMLDialogElement>('import-dialog');
+const shareDialog = required<HTMLDialogElement>('share-dialog');
+const importText = required<HTMLTextAreaElement>('import-text');
+const importError = required<HTMLParagraphElement>('import-error');
+const shareUrlInput = required<HTMLInputElement>('share-url');
+const shareNote = required<HTMLParagraphElement>('share-note');
 
 const CARDINAL_EDGE: Record<DeckEdge, number> = { front: 0, right: 1, back: 2, left: 3 };
 
@@ -112,6 +139,9 @@ interface WingModel {
   ridge: RidgeAxis;
   overhang: number;
   openings: OpeningRow[];
+  walls?: boolean;
+  estimated: string[];
+  note?: string;
 }
 
 interface ChimneyModel {
@@ -122,6 +152,8 @@ interface ChimneyModel {
   width: number;
   depth: number;
   rise: number;
+  estimated: string[];
+  note?: string;
 }
 
 interface DeckModel {
@@ -139,6 +171,8 @@ interface DeckModel {
   post: number;
   spacing: number;
   rails: number[];
+  estimated: string[];
+  note?: string;
 }
 
 interface StairModel {
@@ -154,9 +188,17 @@ interface StairModel {
   rise: number;
   tread: number;
   rails: boolean;
+  estimated: string[];
+  note?: string;
 }
 
-type PartKind = 'wing' | 'chimney' | 'deck' | 'stair';
+interface PlanPartModel extends PlanPartSpec {
+  id: string;
+  estimated: string[];
+  note?: string;
+}
+
+type PartKind = 'wing' | 'part' | 'chimney' | 'deck' | 'stair';
 
 const wings: WingModel[] = [
   {
@@ -177,11 +219,16 @@ const wings: WingModel[] = [
       id: nextId(),
       pinned: false,
     })),
+    estimated: [],
   },
 ];
 const chimneys: ChimneyModel[] = [];
 const decks: DeckModel[] = [];
 const stairs: StairModel[] = [];
+const planParts: PlanPartModel[] = [];
+let applied: MassingSpec | null = null;
+let partOpen = true;
+let extrasOpen = false;
 let selection: { kind: PartKind; id: string } = { kind: 'wing', id: wings[0].id };
 let rows: OpeningRow[] = wings[0].openings;
 
@@ -212,7 +259,7 @@ function partName(fallback: string): string {
   return nameInput.value.trim() || fallback;
 }
 
-function selectedWing(): WingModel {
+function selectedWing(): WingModel | undefined {
   return wings.find((wing) => wing.id === selection.id) ?? wings[0];
 }
 
@@ -236,13 +283,53 @@ function asHouse(wing: WingModel): HouseSpec {
   };
 }
 
-function wingSpec(wing: WingModel): WingSpec {
-  return { name: wing.name, x: wing.x, z: wing.z, ...asHouse(wing) };
-}
-
-function massingFromModels(): MassingSpec {
+function fileFromModels(): HouseSpecFile {
   return {
-    wings: wings.map(wingSpec),
+    version: 1,
+    wings: wings.map((wing) => ({
+      name: wing.name,
+      x: wing.x,
+      z: wing.z,
+      width: wing.width,
+      depth: wing.depth,
+      height: wing.height,
+      roof: wing.roof,
+      pitch: wing.pitch,
+      ridge: wing.ridge,
+      overhang: wing.overhang,
+      openings: wing.openings.map((row) => ({
+        kind: row.kind,
+        wall: row.wall,
+        offset: row.offset,
+        sill: row.sill,
+        height: row.height,
+        units: [...row.units],
+      })),
+      ...(wing.walls === false ? { walls: false } : {}),
+      estimated: [...wing.estimated],
+      ...(wing.note !== undefined ? { note: wing.note } : {}),
+    })),
+    parts: planParts.map((part) => ({
+      name: part.name,
+      wall: part.wall.map((point) => [point[0], point[1]] as PlanPoint),
+      roof: part.roof.map((point) => [point[0], point[1]] as PlanPoint),
+      wallHeight: part.wallHeight,
+      kind: part.kind,
+      pitch: part.pitch,
+      ridge: [
+        [part.ridge[0][0], part.ridge[0][1]],
+        [part.ridge[1][0], part.ridge[1][1]],
+      ],
+      ridgeHeight: part.ridgeHeight,
+      gable: part.gable,
+      lowHeight: part.lowHeight,
+      highHeight: part.highHeight,
+      apex: [part.apex[0], part.apex[1]],
+      apexHeight: part.apexHeight,
+      eaveHeight: part.eaveHeight,
+      estimated: [...part.estimated],
+      ...(part.note !== undefined ? { note: part.note } : {}),
+    })),
     chimneys: chimneys.map((chimney) => ({
       name: chimney.name,
       x: chimney.x,
@@ -250,6 +337,8 @@ function massingFromModels(): MassingSpec {
       width: chimney.width,
       depth: chimney.depth,
       rise: chimney.rise,
+      estimated: [...chimney.estimated],
+      ...(chimney.note !== undefined ? { note: chimney.note } : {}),
     })),
     decks: decks.map((deck) => ({
       name: deck.name,
@@ -258,7 +347,9 @@ function massingFromModels(): MassingSpec {
       posts: deck.posts,
       post: deck.post,
       spacing: deck.spacing,
-      rails: deck.rails,
+      rails: [...deck.rails],
+      estimated: [...deck.estimated],
+      ...(deck.note !== undefined ? { note: deck.note } : {}),
     })),
     stairs: stairs.map((flight) => ({
       name: flight.name,
@@ -272,11 +363,18 @@ function massingFromModels(): MassingSpec {
       rise: flight.rise,
       tread: flight.tread,
       rails: flight.rails,
+      estimated: [...flight.estimated],
+      ...(flight.note !== undefined ? { note: flight.note } : {}),
     })),
   };
 }
 
+function massingFromModels(): MassingSpec {
+  return specToMassing(fileFromModels());
+}
+
 function pullForm(): string | null {
+  if (selection.kind === 'part') return null;
   const x = readFinite(planXInput);
   const z = readFinite(planZInput);
   if (x === null || z === null) return 'Enter a plan position.';
@@ -297,6 +395,7 @@ function pullWing(x: number, z: number, width: number, depth: number): string | 
     return 'Enter a width, depth, and wall height greater than zero.';
   }
   const wing = selectedWing();
+  if (!wing) return 'Choose a wing.';
   const roof = roofSelect.value as RoofType;
   wing.name = partName('wing');
   wing.x = x;
@@ -393,18 +492,24 @@ function headingName(dx: number, dz: number): string {
 
 function showFields(kind: PartKind) {
   const wing = kind === 'wing';
+  const plan = kind === 'part';
   const chimney = kind === 'chimney';
   const deck = kind === 'deck';
   const stair = kind === 'stair';
   const deckModel = deck ? decks.find((item) => item.id === selection.id) : undefined;
   const fields: [string, boolean][] = [
-    ['depth-field', !stair],
+    ['name-field', !plan],
+    ['width-field', !plan],
+    ['plan-x-field', !plan],
+    ['plan-z-field', !plan],
+    ['depth-field', !stair && !plan],
     ['height-field', wing],
     ['roof-field', wing],
     ['pitch-field', wing],
     ['ridge-field', wing],
     ['overhang-field', wing],
     ['openings', wing],
+    ['plan-part-note', plan],
     ['rise-field', chimney],
     ['floor-field', deck],
     ['post-kind-field', deck],
@@ -423,8 +528,16 @@ function showFields(kind: PartKind) {
 }
 
 function loadForm() {
+  const note = selectedNote();
+  partNote.hidden = !note;
+  partNote.textContent = note ?? '';
+  if (selection.kind === 'part') {
+    paintEstimated();
+    return;
+  }
   if (selection.kind === 'wing') {
     const wing = selectedWing();
+    if (!wing) return;
     nameInput.value = wing.name;
     planXInput.value = formatFeet(wing.x);
     planZInput.value = formatFeet(wing.z);
@@ -435,6 +548,7 @@ function loadForm() {
     pitchInput.value = formatFeet(wing.pitch);
     ridgeSelect.value = wing.ridge;
     overhangInput.value = formatFeet(wing.overhang);
+    paintEstimated();
     return;
   }
   if (selection.kind === 'chimney') {
@@ -445,6 +559,7 @@ function loadForm() {
     widthInput.value = formatFeet(chimney.width);
     depthInput.value = formatFeet(chimney.depth);
     riseInput.value = formatFeet(chimney.rise);
+    paintEstimated();
     return;
   }
   if (selection.kind === 'stair') {
@@ -459,6 +574,7 @@ function loadForm() {
     stairTreadInput.value = formatFeet(flight.tread);
     headingSelect.value = headingName(flight.dx, flight.dz);
     stairRailInput.checked = flight.rails;
+    paintEstimated();
     return;
   }
   const deck = decks.find((item) => item.id === selection.id) ?? decks[0];
@@ -474,49 +590,175 @@ function loadForm() {
   for (const edge of ['front', 'right', 'back', 'left'] as const) {
     railInputs[edge].checked = deck.rails.includes(CARDINAL_EDGE[edge]);
   }
+  paintEstimated();
 }
 
 function select(kind: PartKind, id: string) {
   selection = { kind, id };
+  partOpen = true;
+  if (kind === 'chimney' || kind === 'deck' || kind === 'stair') extrasOpen = true;
   if (kind === 'wing') {
-    rows = selectedWing().openings;
+    rows = selectedWing()?.openings ?? [];
     renderOpenings();
   }
   loadForm();
-  refresh();
+  renderParts();
+  showFields(kind);
   if (kind === 'deck') renderOutline();
 }
 
-function renderParts() {
-  partList.replaceChildren();
-  const add = (kind: PartKind, id: string, label: string) => {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'part-select';
-    button.textContent = label;
-    button.setAttribute('aria-pressed', String(selection.kind === kind && selection.id === id));
-    button.addEventListener('click', () => select(kind, id));
-    partList.append(button);
-  };
-  for (const wing of wings) add('wing', wing.id, `Wing ${wing.name}`);
-  for (const chimney of chimneys) add('chimney', chimney.id, `Chimney ${chimney.name}`);
-  for (const deck of decks) add('deck', deck.id, `Deck ${deck.name}`);
-  for (const flight of stairs) add('stair', flight.id, `Stairs ${flight.name}`);
-  removeButton.disabled = selection.kind === 'wing' && wings.length === 1;
+function displayName(name: string): string {
+  const trimmed = name.trim();
+  if (!trimmed) return 'Part';
+  return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
 }
 
-function refresh() {
+function feetMark(feet: number): string {
+  return `${formatNumber(feet)}'`;
+}
+
+function summaryFor(kind: string, id: string): string {
+  if (kind === 'wing') {
+    const wing = wings.find((item) => item.id === id);
+    return wing ? `${displayName(wing.name)} — ${feetMark(wing.width)} × ${feetMark(wing.depth)} × ${feetMark(wing.height)}` : '';
+  }
+  if (kind === 'part') {
+    const part = planParts.find((item) => item.id === id);
+    return part ? `${displayName(part.name)} — ${part.kind}` : '';
+  }
+  if (kind === 'chimney') {
+    const chimney = chimneys.find((item) => item.id === id);
+    return chimney ? `Chimney ${displayName(chimney.name)} — ${feetMark(chimney.width)} × ${feetMark(chimney.depth)}` : '';
+  }
+  if (kind === 'deck') {
+    const deck = decks.find((item) => item.id === id);
+    return deck ? `Deck ${displayName(deck.name)} — ${feetMark(deck.width)} × ${feetMark(deck.depth)}` : '';
+  }
+  const flight = stairs.find((item) => item.id === id);
+  return flight ? `Stairs ${displayName(flight.name)} — ${feetMark(flight.from)} to ${feetMark(flight.to)}` : '';
+}
+
+function updateSummaries() {
+  for (const header of partList.querySelectorAll<HTMLButtonElement>('[data-part]')) {
+    header.textContent = summaryFor(header.dataset.kind ?? '', header.dataset.part ?? '');
+  }
+}
+
+function renderParts() {
+  partFields.remove();
+  partFields.hidden = true;
+  partList.replaceChildren();
+  const homes: HTMLDivElement[] = [];
+  const addItem = (kind: PartKind, id: string, parent: HTMLElement) => {
+    const item = document.createElement('div');
+    item.className = 'part-item';
+    const header = document.createElement('button');
+    header.type = 'button';
+    header.className = 'part-select';
+    header.dataset.part = id;
+    header.dataset.kind = kind;
+    header.textContent = summaryFor(kind, id);
+    const open = partOpen && selection.kind === kind && selection.id === id;
+    header.setAttribute('aria-expanded', String(open));
+    header.addEventListener('click', () => {
+      if (open) {
+        partOpen = false;
+        renderParts();
+        return;
+      }
+      select(kind, id);
+    });
+    item.append(header);
+    if (open) {
+      const body = document.createElement('div');
+      body.className = 'part-body';
+      item.append(body);
+      homes.push(body);
+    }
+    parent.append(item);
+  };
+  for (const wing of wings) addItem('wing', wing.id, partList);
+  for (const part of planParts) addItem('part', part.id, partList);
+
+  const extras = document.createElement('div');
+  extras.className = 'part-item extras';
+  const extrasHeader = document.createElement('button');
+  extrasHeader.type = 'button';
+  extrasHeader.className = 'part-select';
+  extrasHeader.textContent = 'Extras';
+  extrasHeader.setAttribute('aria-expanded', String(extrasOpen));
+  extrasHeader.addEventListener('click', () => {
+    extrasOpen = !extrasOpen;
+    renderParts();
+  });
+  extras.append(extrasHeader);
+  if (extrasOpen) {
+    const box = document.createElement('div');
+    box.className = 'part-body';
+    if (chimneys.length + decks.length + stairs.length === 0) {
+      const empty = document.createElement('p');
+      empty.className = 'note';
+      empty.textContent = 'No chimneys, decks, or stairs.';
+      box.append(empty);
+    }
+    for (const chimney of chimneys) addItem('chimney', chimney.id, box);
+    for (const deck of decks) addItem('deck', deck.id, box);
+    for (const flight of stairs) addItem('stair', flight.id, box);
+    extras.append(box);
+  }
+  partList.append(extras);
+  const fieldHome = homes[0];
+  if (fieldHome) {
+    partFields.hidden = false;
+    fieldHome.append(partFields);
+  }
+  removeButton.disabled = (selection.kind === 'wing' || selection.kind === 'part') && wings.length + planParts.length <= 1;
+  paintEstimated();
+}
+
+function tuneRoofInputs() {
   showFields(selection.kind);
   if (selection.kind === 'wing') {
     pitchInput.disabled = roofSelect.value === 'flat';
     ridgeSelect.disabled = roofSelect.value === 'flat' || roofSelect.value === 'hip';
   }
+}
+
+function syncDraft() {
+  tuneRoofInputs();
+  const error = lockedSpec ? null : pullForm();
+  updateSummaries();
+  if (error) {
+    formError.hidden = false;
+    formError.textContent = error;
+  } else if (!lockedSpec) {
+    formError.hidden = true;
+  }
+  showHint();
+}
+
+function showHint() {
+  if (!applied || lockedSpec) {
+    refreshHint.hidden = true;
+    return;
+  }
+  let dirty = false;
+  try {
+    dirty = JSON.stringify(massingFromModels()) !== JSON.stringify(applied);
+  } catch {
+    dirty = true;
+  }
+  refreshHint.hidden = !dirty;
+}
+
+function applyModel() {
+  tuneRoofInputs();
   const error = lockedSpec ? null : pullForm();
   renderParts();
   if (error) {
     formError.hidden = false;
     formError.textContent = error;
-    setExports(false);
+    showHint();
     return;
   }
 
@@ -527,11 +769,13 @@ function refresh() {
   } catch (caught) {
     formError.hidden = false;
     formError.textContent = caught instanceof Error ? caught.message : 'The house could not be built.';
-    setExports(false);
+    if (!applied) setExports(false);
+    showHint();
     return;
   }
 
   formError.hidden = true;
+  applied = structuredClone(spec);
   setExports(true);
   const bounds = meshBounds(mesh.vertices);
   const sizeX = (bounds.max[0] - bounds.min[0]) * CM_PER_FOOT;
@@ -560,17 +804,25 @@ function refresh() {
 
   if (selection.kind === 'wing') {
     const wing = selectedWing();
-    const house = asHouse(wing);
-    const roofName = wing.roof === 'flat' ? 'flat roof' : `${formatNumber(wing.pitch)}/12 ${wing.roof}`;
-    if (!lockedSpec) {
-      viewCaption.textContent = `${formatNumber(wing.width)} ft wide × ${formatNumber(wing.depth)} ft deep × ${formatNumber(wing.height)} ft walls, ${roofName}`;
+    if (wing) {
+      const house = asHouse(wing);
+      const roofName = wing.roof === 'flat' ? 'flat roof' : `${formatNumber(wing.pitch)}/12 ${wing.roof}`;
+      if (!lockedSpec) {
+        viewCaption.textContent = `${formatNumber(wing.width)} ft wide × ${formatNumber(wing.depth)} ft deep × ${formatNumber(wing.height)} ft walls, ${roofName}`;
+      }
+      const ridgeNote = wing.roof === 'hip' ? ' Hip ridge runs along the longer side.' : '';
+      const skipped = mesh.skipped.length
+        ? ` ${mesh.skipped.length} opening${mesh.skipped.length === 1 ? '' : 's'} sit outside a wall and are left out.`
+        : '';
+      roofReadout.textContent = `Ridge ${formatNumber(ridgeHeightOf(house))} ft. Eave edge ${formatNumber(eaveEdgeHeight(house))} ft.${ridgeNote}${skipped}`;
+      markOpenings(wing);
     }
-    const ridgeNote = wing.roof === 'hip' ? ' Hip ridge runs along the longer side.' : '';
-    const skipped = mesh.skipped.length
-      ? ` ${mesh.skipped.length} opening${mesh.skipped.length === 1 ? '' : 's'} sit outside a wall and are left out.`
-      : '';
-    roofReadout.textContent = `Ridge ${formatNumber(ridgeHeightOf(house))} ft. Eave edge ${formatNumber(eaveEdgeHeight(house))} ft.${ridgeNote}${skipped}`;
-    markOpenings(wing);
+  } else if (selection.kind === 'part') {
+    const part = planParts.find((item) => item.id === selection.id);
+    if (part && !lockedSpec) {
+      viewCaption.textContent = `${displayName(part.name)}, ${part.kind} plan`;
+      roofReadout.textContent = part.note || 'The plan outline stays as loaded.';
+    }
   } else if (selection.kind === 'chimney') {
     const chimney = chimneys.find((row) => row.id === selection.id);
     if (chimney) {
@@ -595,6 +847,7 @@ function refresh() {
   }
   preview.setMassing(spec);
   photoCheck.setSpec(spec);
+  showHint();
 }
 
 function markOpenings(wing: WingModel) {
@@ -732,7 +985,7 @@ function renderOpenings() {
         const value = Number(input.value);
         if (!Number.isFinite(value)) return;
         row.units[index] = value;
-        refresh();
+        syncDraft();
       });
     });
     const fields: [keyof OpeningRow, string][] = [
@@ -756,7 +1009,7 @@ function renderOpenings() {
         const value = Number(input.value);
         if (!Number.isFinite(value)) return;
         if (key === 'height' || key === 'offset' || key === 'sill') row[key] = value;
-        refresh();
+        syncDraft();
       });
     }
 
@@ -770,13 +1023,13 @@ function renderOpenings() {
       row.pinned = true;
       row.kind = kind.value === 'door' ? 'door' : 'window';
       renderOpenings();
-      refresh();
+      applyModel();
     });
     wall.addEventListener('change', () => {
       row.pinned = true;
       row.wall = wall.value as WallId;
       renderOpenings();
-      refresh();
+      applyModel();
     });
     units.addEventListener('change', () => {
       row.pinned = true;
@@ -786,7 +1039,7 @@ function renderOpenings() {
       while (row.units.length < count) row.units.push(last);
       row.units.splice(count);
       renderOpenings();
-      refresh();
+      applyModel();
     });
     remove.addEventListener('click', () => {
       const traceId = row.traceId;
@@ -794,7 +1047,7 @@ function renderOpenings() {
       if (at >= 0) rows.splice(at, 1);
       if (traceId) photos.clearTrace(traceId);
       renderOpenings();
-      refresh();
+      applyModel();
     });
 
     card.append(head, grid, warn);
@@ -815,9 +1068,11 @@ function sameOpening(row: OpeningRow, opening: TracedOpening): boolean {
 }
 
 function applyTrace(update: TraceUpdate) {
+  if (wings.length === 0) return;
   if (selection.kind !== 'wing') {
     selection = { kind: 'wing', id: wings[0].id };
     rows = wings[0].openings;
+    partOpen = true;
     loadForm();
   }
   for (const key of ['width', 'depth', 'height'] as const) {
@@ -879,7 +1134,7 @@ function applyTrace(update: TraceUpdate) {
     structure = true;
   }
   if (structure) renderOpenings();
-  refresh();
+  applyModel();
 }
 
 form.addEventListener('submit', (event) => event.preventDefault());
@@ -888,7 +1143,7 @@ function onShapeInput() {
     const deck = decks.find((item) => item.id === selection.id);
     if (deck) deck.rect = true;
   }
-  refresh();
+  syncDraft();
   if (selection.kind === 'deck') renderOutline();
 }
 for (const input of [widthInput, depthInput, planXInput, planZInput]) {
@@ -908,14 +1163,14 @@ for (const input of [
   stairRiseInput,
   stairTreadInput,
 ]) {
-  input.addEventListener('input', refresh);
+  input.addEventListener('input', syncDraft);
 }
-roofSelect.addEventListener('change', refresh);
-ridgeSelect.addEventListener('change', refresh);
-postKindSelect.addEventListener('change', refresh);
-headingSelect.addEventListener('change', refresh);
-stairRailInput.addEventListener('change', refresh);
-for (const input of Object.values(railInputs)) input.addEventListener('change', refresh);
+roofSelect.addEventListener('change', syncDraft);
+ridgeSelect.addEventListener('change', syncDraft);
+postKindSelect.addEventListener('change', syncDraft);
+headingSelect.addEventListener('change', syncDraft);
+stairRailInput.addEventListener('change', syncDraft);
+for (const input of Object.values(railInputs)) input.addEventListener('change', syncDraft);
 
 required<HTMLButtonElement>('add-window').addEventListener('click', () => {
   if (selection.kind !== 'wing') select('wing', wings[0].id);
@@ -930,7 +1185,7 @@ required<HTMLButtonElement>('add-window').addEventListener('click', () => {
     height: 4,
   });
   renderOpenings();
-  refresh();
+  applyModel();
 });
 required<HTMLButtonElement>('add-door').addEventListener('click', () => {
   if (selection.kind !== 'wing') select('wing', wings[0].id);
@@ -945,7 +1200,7 @@ required<HTMLButtonElement>('add-door').addEventListener('click', () => {
     height: 7,
   });
   renderOpenings();
-  refresh();
+  applyModel();
 });
 required<HTMLButtonElement>('add-wing').addEventListener('click', () => {
   const wing: WingModel = {
@@ -961,9 +1216,11 @@ required<HTMLButtonElement>('add-wing').addEventListener('click', () => {
     ridge: 'z',
     overhang: STANDARD_OVERHANG_FT,
     openings: [],
+    estimated: [],
   };
   wings.push(wing);
   select('wing', wing.id);
+  applyModel();
 });
 required<HTMLButtonElement>('add-chimney').addEventListener('click', () => {
   const chimney: ChimneyModel = {
@@ -974,9 +1231,11 @@ required<HTMLButtonElement>('add-chimney').addEventListener('click', () => {
     width: 3,
     depth: 5,
     rise: CHIMNEY_RISE_FT,
+    estimated: [],
   };
   chimneys.push(chimney);
   select('chimney', chimney.id);
+  applyModel();
 });
 required<HTMLButtonElement>('add-deck').addEventListener('click', () => {
   const deck: DeckModel = {
@@ -993,9 +1252,11 @@ required<HTMLButtonElement>('add-deck').addEventListener('click', () => {
     post: 1,
     spacing: 8,
     rails: [0, 1, 2, 3],
+    estimated: [],
   };
   decks.push(deck);
   select('deck', deck.id);
+  applyModel();
 });
 required<HTMLButtonElement>('add-stair').addEventListener('click', () => {
   const flight: StairModel = {
@@ -1011,9 +1272,11 @@ required<HTMLButtonElement>('add-stair').addEventListener('click', () => {
     rise: STEP_RISE_FT,
     tread: STEP_TREAD_FT,
     rails: true,
+    estimated: [],
   };
   stairs.push(flight);
   select('stair', flight.id);
+  applyModel();
 });
 required<HTMLButtonElement>('add-point').addEventListener('click', () => {
   const deck = decks.find((item) => item.id === selection.id);
@@ -1022,14 +1285,25 @@ required<HTMLButtonElement>('add-point').addEventListener('click', () => {
   deck.rect = false;
   deck.outline.push([last[0] + 2, last[1]]);
   renderOutline();
-  refresh();
+  applyModel();
 });
+function focusHouse() {
+  if (wings[0]) select('wing', wings[0].id);
+  else if (planParts[0]) select('part', planParts[0].id);
+  applyModel();
+}
+
 removeButton.addEventListener('click', () => {
-  if (selection.kind === 'wing') {
-    if (wings.length === 1) return;
-    const at = wings.findIndex((wing) => wing.id === selection.id);
-    if (at >= 0) wings.splice(at, 1);
-    select('wing', wings[0].id);
+  if (selection.kind === 'wing' || selection.kind === 'part') {
+    if (wings.length + planParts.length <= 1) return;
+    if (selection.kind === 'wing') {
+      const at = wings.findIndex((wing) => wing.id === selection.id);
+      if (at >= 0) wings.splice(at, 1);
+    } else {
+      const at = planParts.findIndex((item) => item.id === selection.id);
+      if (at >= 0) planParts.splice(at, 1);
+    }
+    focusHouse();
     return;
   }
   if (selection.kind === 'chimney') {
@@ -1042,7 +1316,7 @@ removeButton.addEventListener('click', () => {
     const at = stairs.findIndex((item) => item.id === selection.id);
     if (at >= 0) stairs.splice(at, 1);
   }
-  select('wing', wings[0].id);
+  focusHouse();
 });
 
 function renderOutline() {
@@ -1068,7 +1342,7 @@ function renderOutline() {
         deck.rect = false;
         const value = Number(input.value);
         if (Number.isFinite(value)) deck.outline[index][axis] = value;
-        refresh();
+        syncDraft();
         if (wasRect) renderOutline();
       });
       wrap.append(input);
@@ -1084,7 +1358,7 @@ function renderOutline() {
       box.addEventListener('change', () => {
         deck.rect = false;
         deck.rails = box.checked ? [...deck.rails, index].sort((a, b) => a - b) : deck.rails.filter((edge) => edge !== index);
-        refresh();
+        syncDraft();
       });
       rail.append(box, document.createTextNode('Rail'));
       row.append(rail);
@@ -1101,7 +1375,7 @@ function renderOutline() {
           .filter((edge) => edge !== index)
           .map((edge) => (edge > index ? edge - 1 : edge));
         renderOutline();
-        refresh();
+        applyModel();
       });
       row.append(remove);
     }
@@ -1110,14 +1384,7 @@ function renderOutline() {
 }
 
 function currentSpec(): MassingSpec | null {
-  if (!lockedSpec && pullForm()) return null;
-  const spec = lockedSpec ?? massingFromModels();
-  try {
-    buildMassing(spec);
-  } catch {
-    return null;
-  }
-  return spec;
+  return applied;
 }
 
 function savePlan(spec: MassingSpec) {
@@ -1146,14 +1413,363 @@ exportPlanButton.addEventListener('click', () => {
 
 const photos = mountPhotos(applyTrace);
 
+const ESTIMATED_INPUTS: readonly [string, string][] = [
+  ['part-name', 'name'],
+  ['width', 'width'],
+  ['depth', 'depth'],
+  ['plan-x', 'x'],
+  ['plan-z', 'z'],
+  ['height', 'height'],
+  ['roof', 'roof'],
+  ['pitch', 'pitch'],
+  ['ridge', 'ridge'],
+  ['overhang', 'overhang'],
+  ['rise', 'rise'],
+  ['floor', 'floor'],
+  ['post-kind', 'posts'],
+  ['post-size', 'post'],
+  ['spacing', 'spacing'],
+  ['stair-from', 'from'],
+  ['stair-to', 'to'],
+  ['stair-rise', 'rise'],
+  ['stair-tread', 'tread'],
+  ['heading', 'dx'],
+  ['stair-rail', 'rails'],
+];
+
+function selectedNote(): string | undefined {
+  if (selection.kind === 'wing') return selectedWing()?.note;
+  if (selection.kind === 'part') return planParts.find((item) => item.id === selection.id)?.note;
+  if (selection.kind === 'chimney') return chimneys.find((item) => item.id === selection.id)?.note;
+  if (selection.kind === 'deck') return decks.find((item) => item.id === selection.id)?.note;
+  return stairs.find((item) => item.id === selection.id)?.note;
+}
+
+function currentEstimated(): readonly string[] {
+  if (selection.kind === 'wing') return selectedWing()?.estimated ?? [];
+  if (selection.kind === 'part') return planParts.find((item) => item.id === selection.id)?.estimated ?? [];
+  if (selection.kind === 'chimney') return chimneys.find((item) => item.id === selection.id)?.estimated ?? [];
+  if (selection.kind === 'deck') return decks.find((item) => item.id === selection.id)?.estimated ?? [];
+  return stairs.find((item) => item.id === selection.id)?.estimated ?? [];
+}
+
+function paintEstimated() {
+  for (const badge of document.querySelectorAll('.estimated')) badge.remove();
+  const names = currentEstimated();
+  for (const [id, key] of ESTIMATED_INPUTS) {
+    const marked = names.includes(key) || (id === 'heading' && names.includes('dz'));
+    if (!marked) continue;
+    const input = document.getElementById(id);
+    const label = input?.closest('label');
+    if (!label) continue;
+    const badge = document.createElement('span');
+    badge.className = 'estimated';
+    badge.textContent = 'estimated';
+    label.insertBefore(badge, input);
+  }
+  if (names.includes('rails')) {
+    const legend = document.querySelector('#rail-field legend');
+    if (legend) {
+      const badge = document.createElement('span');
+      badge.className = 'estimated';
+      badge.textContent = 'estimated';
+      legend.append(badge);
+    }
+  }
+  if (names.includes('openings')) {
+    const heading = document.querySelector('#openings h2');
+    if (heading) {
+      const badge = document.createElement('span');
+      badge.className = 'estimated';
+      badge.textContent = 'estimated';
+      heading.append(badge);
+    }
+  }
+}
+
+function wingModel(wing: SpecWing): WingModel {
+  return {
+    id: nextId(),
+    name: wing.name,
+    x: wing.x,
+    z: wing.z,
+    width: wing.width,
+    depth: wing.depth,
+    height: wing.height,
+    roof: wing.roof,
+    pitch: wing.pitch,
+    ridge: wing.ridge,
+    overhang: wing.overhang,
+    walls: wing.walls,
+    note: wing.note,
+    estimated: [...wing.estimated],
+    openings: wing.openings.map((opening) => ({
+      ...opening,
+      units: [...opening.units],
+      id: nextId(),
+      pinned: true,
+    })),
+  };
+}
+
+function partModel(part: SpecPlanPart): PlanPartModel {
+  return {
+    id: nextId(),
+    name: part.name,
+    wall: part.wall.map((point) => [point[0], point[1]]),
+    roof: part.roof.map((point) => [point[0], point[1]]),
+    wallHeight: part.wallHeight,
+    kind: part.kind,
+    pitch: part.pitch,
+    ridge: [
+      [part.ridge[0][0], part.ridge[0][1]],
+      [part.ridge[1][0], part.ridge[1][1]],
+    ],
+    ridgeHeight: part.ridgeHeight,
+    gable: part.gable,
+    lowHeight: part.lowHeight,
+    highHeight: part.highHeight,
+    apex: [part.apex[0], part.apex[1]],
+    apexHeight: part.apexHeight,
+    eaveHeight: part.eaveHeight,
+    estimated: [...part.estimated],
+    note: part.note,
+  };
+}
+
+function chimneyModel(chimney: SpecChimney): ChimneyModel {
+  return { id: nextId(), ...chimney, estimated: [...chimney.estimated] };
+}
+
+function deckModel(deck: SpecDeck): DeckModel {
+  let minX = Infinity;
+  let minZ = Infinity;
+  let maxX = -Infinity;
+  let maxZ = -Infinity;
+  for (const [x, z] of deck.outline) {
+    minX = Math.min(minX, x);
+    minZ = Math.min(minZ, z);
+    maxX = Math.max(maxX, x);
+    maxZ = Math.max(maxZ, z);
+  }
+  const width = maxX - minX;
+  const depth = maxZ - minZ;
+  const rect = rectOutline(minX, minZ, width, depth);
+  const rectangular =
+    deck.outline.length === 4 &&
+    deck.outline.every((point, index) => Math.abs(point[0] - rect[index][0]) < 1e-6 && Math.abs(point[1] - rect[index][1]) < 1e-6);
+  return {
+    id: nextId(),
+    name: deck.name,
+    x: minX,
+    z: minZ,
+    width,
+    depth,
+    rect: rectangular,
+    outline: deck.outline.map((point) => [point[0], point[1]]),
+    floor: deck.floor,
+    posts: deck.posts,
+    post: deck.post,
+    spacing: deck.spacing,
+    rails: [...deck.rails],
+    estimated: [...deck.estimated],
+    note: deck.note,
+  };
+}
+
+function stairModel(flight: SpecStair): StairModel {
+  return {
+    id: nextId(),
+    name: flight.name,
+    x: flight.x,
+    z: flight.z,
+    dx: flight.dx,
+    dz: flight.dz,
+    width: flight.width,
+    from: flight.from,
+    to: flight.to,
+    rise: flight.rise,
+    tread: flight.tread,
+    rails: flight.rails,
+    estimated: [...flight.estimated],
+    note: flight.note,
+  };
+}
+
+function replaceWithFile(file: HouseSpecFile) {
+  lockedSpec = null;
+  wings.splice(0, wings.length, ...file.wings.map(wingModel));
+  planParts.splice(0, planParts.length, ...file.parts.map(partModel));
+  chimneys.splice(0, chimneys.length, ...file.chimneys.map(chimneyModel));
+  decks.splice(0, decks.length, ...file.decks.map(deckModel));
+  stairs.splice(0, stairs.length, ...file.stairs.map(stairModel));
+  partOpen = true;
+  extrasOpen = false;
+  if (wings[0]) selection = { kind: 'wing', id: wings[0].id };
+  else if (planParts[0]) selection = { kind: 'part', id: planParts[0].id };
+  rows = wings[0]?.openings ?? [];
+  loadForm();
+  renderOpenings();
+  applyModel();
+}
+
+function setStatus(text: string) {
+  specStatus.hidden = false;
+  specStatus.textContent = text;
+  specError.hidden = true;
+}
+
+function showSpecError(error: unknown) {
+  specError.hidden = false;
+  specError.textContent = error instanceof Error ? error.message : 'The spec could not be loaded.';
+  specStatus.hidden = true;
+}
+
+function installFile(file: HouseSpecFile, notice: string) {
+  buildMassing(specToMassing(file));
+  replaceWithFile(file);
+  setStatus(notice);
+}
+
+function clearSpecHash() {
+  const url = new URL(location.href);
+  url.hash = '';
+  history.replaceState(null, '', `${url.pathname}${url.search}`);
+}
+
+function rememberSpec(file: HouseSpecFile) {
+  const next = new URL(specPageUrlFromLocation(location.href, encodeSpec(file)));
+  history.replaceState(null, '', `${next.pathname}${next.search}${next.hash}`);
+}
+
+function defaultFile(): HouseSpecFile {
+  return parseHouseSpec({
+    version: 1,
+    wings: [
+      {
+        name: 'main',
+        width: SAMPLE_HOUSE.width,
+        depth: SAMPLE_HOUSE.depth,
+        height: SAMPLE_HOUSE.height,
+        roof: SAMPLE_HOUSE.roof,
+        pitch: SAMPLE_HOUSE.pitch,
+        ridge: SAMPLE_HOUSE.ridge,
+        overhang: SAMPLE_HOUSE.overhang,
+        openings: SAMPLE_HOUSE.openings.map((opening) => ({ ...opening, units: [...opening.units] })),
+      },
+    ],
+  });
+}
+
+let shareJson = '';
+
+async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+required<HTMLButtonElement>('import-spec').addEventListener('click', () => {
+  importError.hidden = true;
+  importDialog.showModal();
+});
+required<HTMLButtonElement>('import-cancel').addEventListener('click', () => importDialog.close());
+required<HTMLButtonElement>('import-load').addEventListener('click', () => {
+  try {
+    const file = parseHouseSpec(importText.value);
+    installFile(file, 'Loaded the spec.');
+    rememberSpec(file);
+    importDialog.close();
+  } catch (error) {
+    importError.hidden = false;
+    importError.textContent = error instanceof Error ? error.message : 'The spec could not be loaded.';
+  }
+});
+required<HTMLInputElement>('import-file').addEventListener('change', () => {
+  const file = required<HTMLInputElement>('import-file').files?.[0];
+  if (!file) return;
+  void file.text().then((text) => {
+    importText.value = text;
+  });
+});
+required<HTMLButtonElement>('share-spec').addEventListener('click', () => {
+  if (!lockedSpec) {
+    const error = pullForm();
+    if (error) {
+      formError.hidden = false;
+      formError.textContent = error;
+      return;
+    }
+  }
+  applyModel();
+  if (!applied) return;
+  const file = lockedSpec ? houseSpecFromMassing(lockedSpec) : fileFromModels();
+  if (!lockedSpec) rememberSpec(file);
+  shareJson = houseSpecToJson(file, 2);
+  shareUrlInput.value = specPageUrlFromLocation(location.href, encodeSpec(file));
+  shareNote.textContent = 'The link matches the model on screen.';
+  shareDialog.showModal();
+});
+required<HTMLButtonElement>('copy-link').addEventListener('click', () => {
+  void copyText(shareUrlInput.value).then((ok) => {
+    shareNote.textContent = ok ? 'Copied the link.' : 'Select the link and copy it.';
+    if (!ok) shareUrlInput.select();
+  });
+});
+required<HTMLButtonElement>('copy-json').addEventListener('click', () => {
+  void copyText(shareJson).then((ok) => {
+    shareNote.textContent = ok ? 'Copied the JSON.' : 'The JSON could not be copied.';
+  });
+});
+required<HTMLButtonElement>('download-json').addEventListener('click', () => {
+  download('house.json', shareJson);
+  shareNote.textContent = 'Downloaded house.json.';
+});
+required<HTMLButtonElement>('share-close').addEventListener('click', () => shareDialog.close());
+required<HTMLButtonElement>('reset-spec').addEventListener('click', () => {
+  clearSpecHash();
+  installFile(defaultFile(), 'Restored the default house.');
+});
+required<HTMLButtonElement>('refresh-model').addEventListener('click', () => applyModel());
+
+function loadHash() {
+  const encoded = readSpecHash(location.hash);
+  if (encoded === null) return false;
+  installFile(decodeSpecHash(location.hash), 'Loaded this house from the link.');
+  return true;
+}
+
+window.addEventListener('hashchange', () => {
+  if (readSpecHash(location.hash) === null) return;
+  try {
+    loadHash();
+  } catch (error) {
+    showSpecError(error);
+  }
+});
+
 async function boot() {
+  if (readSpecHash(location.hash) !== null) {
+    try {
+      loadHash();
+    } catch (error) {
+      showSpecError(error);
+      loadForm();
+      renderOpenings();
+      applyModel();
+    }
+    return;
+  }
   if (new URLSearchParams(location.search).get('house') === '95') {
     const loaded = await import('../samples/house_95x79.json');
     lockedSpec = parseMassing(loaded.default);
   }
   loadForm();
   renderOpenings();
-  refresh();
+  applyModel();
 }
 
 boot().catch((error: unknown) => {

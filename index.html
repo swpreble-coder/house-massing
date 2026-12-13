@@ -10,10 +10,17 @@
   <body>
     <header>
       <h1>House massing</h1>
-      <p>Scale a photo or type the size in feet. A house is one or more wings, plus chimneys and decks. The download is centimeters, Y-up, for Structure Studios.</p>
+      <p>Scale a photo or type the size in feet. A house is one or more wings, plus chimneys and decks. A shared link can open a house directly. The download is centimeters, Y-up, for Structure Studios.</p>
     </header>
     <main>
       <form id="dims" class="panel" autocomplete="off">
+        <div class="spec-actions">
+          <button id="import-spec" type="button">Import Spec</button>
+          <button id="share-spec" type="button">Export / Share</button>
+          <button id="reset-spec" type="button">Reset</button>
+        </div>
+        <p id="spec-status" class="note" role="status" hidden></p>
+        <p id="spec-error" class="note error" role="alert" hidden></p>
         <div id="parts">
           <h2>Parts</h2>
           <div id="part-list"></div>
@@ -24,12 +31,17 @@
             <button id="add-stair" type="button">Add stairs</button>
             <button id="remove-part" type="button">Remove</button>
           </div>
+          <p id="refresh-hint" class="note" hidden>Click Refresh Model to apply these edits.</p>
+          <button id="refresh-model" type="button">Refresh Model</button>
         </div>
-        <label>
+        <div id="part-fields">
+        <p id="part-note" class="note" hidden></p>
+        <p id="plan-part-note" class="note" hidden>This part uses a plan outline. Its corners stay as loaded.</p>
+        <label id="name-field">
           Name
           <input id="part-name" type="text" autocomplete="off" />
         </label>
-        <label>
+        <label id="width-field">
           Width (ft)
           <input id="width" type="number" min="0" step="any" />
         </label>
@@ -139,7 +151,6 @@
           <input id="stair-rail" type="checkbox" />
           Railing
         </label>
-        <p id="roof-readout" class="note"></p>
         <div id="openings">
           <h2>Windows and doors</h2>
           <div id="opening-list"></div>
@@ -148,6 +159,8 @@
             <button id="add-door" type="button">Add door</button>
           </div>
         </div>
+        </div>
+        <p id="roof-readout" class="note"></p>
         <p id="export-note" class="note"></p>
         <p id="form-error" class="note" hidden>Enter a width, depth, and wall height greater than zero.</p>
         <div class="export-actions">
@@ -238,6 +251,34 @@
         </div>
       </section>
     </main>
+    <dialog id="import-dialog">
+      <h2>Import spec</h2>
+      <p class="note">Paste version 1 JSON, or choose a .json file.</p>
+      <textarea id="import-text" spellcheck="false" aria-label="House spec JSON"></textarea>
+      <label class="file-button">
+        Choose JSON file
+        <input id="import-file" type="file" accept="application/json,.json" />
+      </label>
+      <p id="import-error" class="note error" hidden></p>
+      <div class="export-actions">
+        <button id="import-load" type="button">Load</button>
+        <button id="import-cancel" type="button">Cancel</button>
+      </div>
+    </dialog>
+    <dialog id="share-dialog">
+      <h2>Export / Share</h2>
+      <label>
+        Link
+        <input id="share-url" type="text" readonly />
+      </label>
+      <div class="export-actions">
+        <button id="copy-link" type="button">Copy link</button>
+        <button id="copy-json" type="button">Copy JSON</button>
+        <button id="download-json" type="button">Download JSON</button>
+        <button id="share-close" type="button">Close</button>
+      </div>
+      <p id="share-note" class="note"></p>
+    </dialog>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

@@ -311,15 +311,18 @@ test('traced roof and openings are in the exported house', async ({ page }) => {
   await page.screenshot({ path: join(proof, 'openings_side.png') });
 
   await page.locator('#overhang').fill('2');
+  await page.getByRole('button', { name: 'Refresh Model' }).click();
   await expect(page.locator('#roof-readout')).toContainText('Eave edge 11 ft');
   await page.getByRole('button', { name: 'Add window' }).click();
   await expect(page.locator('.opening')).toHaveCount(4);
   await page.locator('.opening-remove').last().click();
   await expect(page.locator('.opening')).toHaveCount(3);
   await page.locator('#overhang').fill('1');
+  await page.getByRole('button', { name: 'Refresh Model' }).click();
   await expect(page.locator('#roof-readout')).toContainText('Eave edge 11.5 ft');
   await expect(page.locator('#roof-readout')).toContainText('Ridge 19.5 ft');
   await page.getByRole('group', { name: 'Door on the front' }).getByLabel('Width').fill('4');
+  await page.getByRole('button', { name: 'Refresh Model' }).click();
 
   const downloads: { name: string; body: string }[] = [];
   page.on('download', async (download) => {
