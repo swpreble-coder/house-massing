@@ -53,6 +53,11 @@ export interface WingSpec {
   overhang: number;
   openings: readonly OpeningSpec[];
   walls?: boolean;
+  /**
+   * Orbit view only. Stories above the ground floor: 0 is the first story.
+   * The house file does not accept this, and the OBJ does not include it.
+   */
+  storyOffset?: number;
 }
 
 export interface ChimneySpec {
