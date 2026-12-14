@@ -101,6 +101,23 @@ The overall wall footprint does not count overhangs or decks. That footprint is 
 
 A house with one wing and no chimney or deck is still one OBJ object named `house`. That keeps the confirmed sample unchanged. Added wings, chimneys, and decks use object names such as `wing_main`, `roof_main`, `chimney_1`, `deck_upper`, `posts_upper`, and `railing_upper`. The names are for the file. Structure Studios does not show them.
 
+## Nested gable
+
+Confirmed 2026-12-14 by Scott.
+
+Nested gable (gable extension): a large front gable with a smaller gable in front of it, flush with one side of the large gable. The smaller gable uses the same eave height and the same pitch, so its outer slope continues the large gable's roof plane on that side (coplanar). Its ridge is therefore lower and off-center, toward the shared side, and dies into the large gable's roof. Example: a 24 ft wide gable with a 14 ft extension flush with its right side. This is a common roof feature and should be used in future builds.
+
+Two wings already build it. Both are gables with the ridge along the depth. They use the same wall height, the same pitch, and the same overhang. The smaller wing starts further forward and is shallower, so its front stands ahead of the large gable and its ridge stops on the large roof. The fields are in `docs/spec-format.md`.
+
+The shared side is one wall line, and the overhang on that side is the same length, so the outer eaves are one line.
+
+- Flush on the right: both wings end at the same plan X (`x` + width). The right outer slopes are one plane.
+- Flush on the left: both wings start at the same plan X (`x`). The left outer slopes are one plane.
+
+The 24 ft example, flush on the right, is a large wing at x 15, z 10, 24 ft wide and 22 ft deep, and a small wing at x 25, z 6, 14 ft wide and 18 ft deep. Both have walls 24 ft, pitch 10, and overhang 1 ft. The same small wing flush on the left uses x 15 instead of 25.
+
+The small ridge height is the shared eave height plus half the small width times the pitch. For that 14 ft wing it is 24 + 7 × 10/12 ft.
+
 ## Roof without walls
 
 Proposed 2026-12-05. Awaiting Scott's confirmation.

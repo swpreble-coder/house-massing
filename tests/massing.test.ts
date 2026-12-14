@@ -1,7 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { CM_PER_FOOT, WALLS_MATERIAL, faceNormal } from '../src/geometry/box';
-import { ROOF_MATERIAL, SAMPLE_HOUSE, buildHouse, maxRoofHeight, toHouseMtl, toHouseObj } from '../src/geometry/house';
+import { CM_PER_FOOT, WALLS_MATERIAL, dot, faceNormal, sub, type Vec3 } from '../src/geometry/box';
+import {
+  ROOF_MATERIAL,
+  SAMPLE_HOUSE,
+  buildHouse,
+  maxRoofHeight,
+  ridgeHeightOf,
+  toHouseMtl,
+  toHouseObj,
+} from '../src/geometry/house';
 import {
   CHIMNEY_MATERIAL,
   CHIMNEY_RISE_FT,
@@ -595,5 +603,125 @@ describe('95 x 79 walls and roofs', () => {
   it('matches the committed sample', () => {
     expect(obj).toBe(readFileSync('samples/house_95x79.obj', 'utf8'));
     expect(mtl).toBe(readFileSync('samples/house_95x79.mtl', 'utf8'));
+  });
+});
+
+describe('nested gable', () => {
+  const height = 24;
+  const pitch = 10;
+  const overhang = 1;
+
+  function pair(side: 'right' | 'left'): MassingSpec {
+    const large = wing({
+      name: 'large',
+      x: 15,
+      z: 10,
+      width: 24,
+      depth: 22,
+      height,
+      pitch,
+      ridge: 'z',
+      overhang,
+    });
+    const extension = wing({
+      name: 'extension',
+      x: side === 'right' ? 25 : 15,
+      z: 6,
+      width: 14,
+      depth: 18,
+      height,
+      pitch,
+      ridge: 'z',
+      overhang,
+    });
+    return { wings: [large, extension], chimneys: [], decks: [], stairs: [] };
+  }
+
+  /** Upward roof face on the shared side. +1 is the right slope, −1 the left. */
+  function outerSlope(mesh: ReturnType<typeof buildMassing>, objectName: string, side: 1 | -1) {
+    const faces = mesh.faces.filter((face) => {
+      if (face.object !== objectName || face.material !== ROOF_MATERIAL) return false;
+      const normal = faceNormal(mesh.vertices, face.verts);
+      return normal[1] > 0.2 && normal[0] * side > 0.2;
+    });
+    const points: Vec3[] = [];
+    for (const face of faces) {
+      for (const index of face.verts) {
+        const point = mesh.vertices[index];
+        if (!points.some((kept) => Math.hypot(...sub(kept, point)) < 1e-6)) points.push(point);
+      }
+    }
+    return { faces, points, normal: faceNormal(mesh.vertices, faces[0].verts) };
+  }
+
+  function eaveEdge(points: Vec3[], side: 1 | -1) {
+    const x = side > 0 ? Math.max(...points.map((point) => point[0])) : Math.min(...points.map((point) => point[0]));
+    const edge = points.filter((point) => Math.abs(point[0] - x) < 1e-6);
+    return { x, y: edge[0][1], edge };
+  }
+
+  function ridgeOf(points: Vec3[]) {
+    const y = Math.max(...points.map((point) => point[1]));
+    const at = points.filter((point) => Math.abs(point[1] - y) < 1e-6);
+    return { x: at[0][0], y, at };
+  }
+
+  it.each(['right', 'left'] as const)('keeps the %s outer slopes on one plane', (side) => {
+    const spec = pair(side);
+    const [large, extension] = spec.wings;
+    const sign = side === 'right' ? 1 : -1;
+    if (side === 'right') expect(large.x + large.width).toBe(extension.x + extension.width);
+    else expect(large.x).toBe(extension.x);
+
+    const mesh = buildMassing(spec);
+    const largeSlope = outerSlope(mesh, 'roof_large', sign);
+    const smallSlope = outerSlope(mesh, 'roof_extension', sign);
+    expect(largeSlope.faces.length).toBeGreaterThan(0);
+    expect(smallSlope.faces.length).toBeGreaterThan(0);
+    expect(dot(largeSlope.normal, smallSlope.normal)).toBeCloseTo(1, 6);
+    expect(largeSlope.normal[0] / largeSlope.normal[1]).toBeCloseTo(sign * (pitch / 12), 6);
+    expect(smallSlope.normal[0] / smallSlope.normal[1]).toBeCloseTo(sign * (pitch / 12), 6);
+
+    const origin = largeSlope.points[0];
+    for (const point of [...largeSlope.points, ...smallSlope.points]) {
+      expect(Math.abs(dot(largeSlope.normal, sub(point, origin)))).toBeLessThan(1e-6);
+    }
+
+    const largeEave = eaveEdge(largeSlope.points, sign);
+    const smallEave = eaveEdge(smallSlope.points, sign);
+    expect(largeEave.edge.length).toBeGreaterThan(1);
+    expect(smallEave.edge.length).toBeGreaterThan(1);
+    for (const point of [...largeEave.edge, ...smallEave.edge]) {
+      expect(point[0]).toBeCloseTo(largeEave.x, 6);
+      expect(point[1]).toBeCloseTo(largeEave.y, 6);
+    }
+    expect(smallEave.x).toBeCloseTo(largeEave.x, 6);
+    expect(smallEave.y).toBeCloseTo(height - overhang * (pitch / 12), 6);
+
+    const foot = wallFootprint(spec);
+    const shiftX = (foot.minX + foot.maxX) / 2;
+    const sharedWall = (side === 'right' ? large.x + large.width : large.x) - shiftX;
+    expect(largeEave.x).toBeCloseTo(sharedWall + sign * overhang, 6);
+
+    const eave = height;
+    const smallRidge = eave + (extension.width / 2) * (pitch / 12);
+    expect(
+      ridgeHeightOf({
+        width: extension.width,
+        depth: extension.depth,
+        height,
+        roof: 'gable',
+        pitch,
+        ridge: 'z',
+        overhang,
+        openings: [],
+      }),
+    ).toBeCloseTo(smallRidge, 8);
+    const measured = ridgeOf(smallSlope.points);
+    expect(measured.y).toBeCloseTo(smallRidge, 6);
+    expect(measured.at.every((point) => Math.abs(point[0] - measured.x) < 1e-6)).toBe(true);
+    const largeRidge = ridgeOf(largeSlope.points);
+    expect(measured.y).toBeLessThan(largeRidge.y);
+    expect(sign * measured.x).toBeGreaterThan(sign * largeRidge.x);
   });
 });
