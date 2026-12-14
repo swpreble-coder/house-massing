@@ -50,6 +50,49 @@ An opening belongs to one wing. `kind` is `window` or `door`. `wall` is `front`,
 
 Offset and sill are 0 or more. Height and each unit width are greater than 0 and at most 80 ft. At most 12 units and 40 openings on a wing. An opening that does not sit inside its wall is left out of the OBJ, the same as a typed opening.
 
+## Nested gable
+
+A nested gable uses two wings and no extra fields. See `docs/shape-rules.md`. Both wings are `roof` `gable` with `ridge` `z`. They share `height`, `pitch`, and `overhang`. The smaller wing has a smaller `z` and a shorter `depth`, so it stands in front of the large gable. Its ridge is `height + (width / 2) × pitch / 12`.
+
+The shared side is one wall line. The overhang on that side matches, so the outer slopes stay coplanar.
+
+- Flush on the right: `x + width` is the same on both wings.
+- Flush on the left: `x` is the same on both wings.
+
+```json
+{
+  "version": 1,
+  "wings": [
+    {
+      "name": "large",
+      "x": 15,
+      "z": 10,
+      "width": 24,
+      "depth": 22,
+      "height": 24,
+      "roof": "gable",
+      "pitch": 10,
+      "ridge": "z",
+      "overhang": 1
+    },
+    {
+      "name": "extension",
+      "x": 25,
+      "z": 6,
+      "width": 14,
+      "depth": 18,
+      "height": 24,
+      "roof": "gable",
+      "pitch": 10,
+      "ridge": "z",
+      "overhang": 1
+    }
+  ]
+}
+```
+
+That extension is flush with the right side. For the left side, set the small wing's `x` to 15 and leave its width at 14.
+
 ## Plan part
 
 Used for a traced outline. `kind` is `ridge`, `shed`, or `apex`. `roof` is the eave outline, three or more `[x, z]` points, spec X then spec Y. `wall` is the wall outline inside it, or `[]` for a roof with no walls. `pitch` is required. Other heights default to 0. `gable` is `none`, `low`, `high`, or `both`. Points stay inside −2000 to 2000 ft, and heights are 0 to 200 ft. The page keeps the outline and does not edit the corners.
