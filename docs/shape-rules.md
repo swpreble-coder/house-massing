@@ -101,6 +101,20 @@ The overall wall footprint does not count overhangs or decks. That footprint is 
 
 A house with one wing and no chimney or deck is still one OBJ object named `house`. That keeps the confirmed sample unchanged. Added wings, chimneys, and decks use object names such as `wing_main`, `roof_main`, `chimney_1`, `deck_upper`, `posts_upper`, and `railing_upper`. The names are for the file. Structure Studios does not show them.
 
+## Aerial-first build order
+
+Confirmed 2026-12-14 by Scott.
+
+Start every build from the aerial photo. Get the main house right first.
+
+The main-house perimeter (the outline Scott traces in green on the aerial) is one eave height. Build it from rectangular boxes only (`wings` with `x`, `z`, `width`, `depth`). No polygon outline part. The app builds rectangles only for now.
+
+Each gable or hip with its own ridge line is a separate part (its own wing), so it can be adjusted on its own after reviewing the perspective photos.
+
+Then use the perspective and ground photos and Scott's measurements to adjust heights, pitches, and the lower parts outside the main perimeter (porches, bays, lower wings).
+
+A secondary wing's ridge rising above the main roof near where they meet is normal wing geometry, not an error.
+
 ## Nested gable
 
 Confirmed 2026-12-14 by Scott.
