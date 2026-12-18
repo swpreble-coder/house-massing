@@ -73,6 +73,16 @@ Photo scale: each photo is scaled by one known reference length drawn on it; tra
 
 A traced line has one length. A traced rectangle has a horizontal span and a vertical span. Width, depth, wall height, eave, and ridge read a single length (the line, or the longer side of a rectangle). Eave sets the wall height. Ridge sets the ridge height, and from that the pitch. A rectangle assigned as a window or a door also keeps its place on the wall, as above.
 
+## Color-coded anchor scaling
+
+Confirmed 2026-12-17 by Scott.
+
+Scott provides an aerial photo and one or more perspective photos with matching color-coded dimension lines on both. One color is one wing, or one group that shares an eave height. The aerial has a FRONT arrow.
+
+Scott marks a few known dimensions as scale anchors: lengths on the aerial, and eave heights or pitches on the perspectives. He does not mark every wall.
+
+Calibrate pixel scale from those known color-coded lines on the aerial and on the perspectives. Derive the remaining widths, depths, and eave heights from the photos. On delivery, report which dimensions were given anchors and which were scaled.
+
 ## Structure Studios import notes
 
 Confirmed 2026-12-02: OBJ in centimeters, Y-up, imports at correct scale.
@@ -119,13 +129,14 @@ A secondary wing's ridge rising above the main roof near where they meet is norm
 
 Confirmed 2026-12-17 by Scott.
 
-Before delivering any massing model, run these five checks against the perspective and drone photos:
+Before delivering any massing model, run these six checks against the perspective, drone, and aerial photos:
 
 1. **Fewest main boxes.** Start with one continuous main roof box. Add another main-height box only when a perspective photo confirms a real step in the wall or roofline, never from a shadow or dimension mark on the aerial alone.
 2. **Trace one eave line.** Follow the continuous gutter line left to right across the front and sides in the perspective photos. Parts sharing that gutter get the same eave height, anchored to Scott's measurements (or ~9–10 ft per story when unmeasured) rather than an older guess.
 3. **Run projecting wings into the main roof.** Extend every front or side gable and bay deep enough that its roof ties cleanly into the main roof slope instead of stopping at the main wall face.
 4. **Split pitches by roof type.** Read the main roof pitch and the steeper accent gable pitches separately from the perspective photos, and match the porch roof slope (shed/hip) instead of defaulting to flat.
 5. **Side-by-side photo check before delivery.** Render a 3/4 preview from the same angle as a drone or ground photo and compare them part by part. Fix any missing bump-out, wrong eave step, or extra box before sending the link.
+6. **Top-down aerial check before delivery.** Render a top-down preview and compare it directly to the straight-down aerial photo. Verify hip and gable ridge directions (a `hip` roof automatically runs its ridge along whichever of `width` or `depth` is longer), projection depths (such as a porch versus the adjacent front gable), corner alignments and valleys (such as the garage and the rear hip wings), and side bump-out positions along the main walls. Fix any mismatch before sending.
 
 ## Nested gable
 
