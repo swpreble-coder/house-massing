@@ -302,6 +302,7 @@ function houseOf(wing: WingSpec): HouseSpec {
     overhang: wing.overhang,
     openings: wing.openings,
     ...(wing.walls === false ? { walls: false } : {}),
+    ...(wing.slope ? { slope: wing.slope } : {}),
   };
 }
 

@@ -418,9 +418,8 @@ describe('roof without walls', () => {
     expect(min[1]).toBeGreaterThan(0);
   });
 
-  it('refuses a gable, a hip, a missing overhang, or an opening', () => {
-    expect(() => buildHouse({ ...shed, roof: 'gable', ridge: 'z' })).toThrow(/shed or a flat lid/);
-    expect(() => buildHouse({ ...shed, roof: 'hip' })).toThrow(/shed or a flat lid/);
+  it('refuses a gable, a missing overhang, or an opening', () => {
+    expect(() => buildHouse({ ...shed, roof: 'gable', ridge: 'z' })).toThrow(/hip, a shed, or a flat lid/);
     expect(() => buildHouse({ ...shed, overhang: 0 })).toThrow(/overhang/);
     expect(() =>
       buildHouse({
@@ -429,7 +428,81 @@ describe('roof without walls', () => {
       }),
     ).toThrow(/openings/);
   });
+
+  it('builds a hip shell and no wall box', () => {
+    const hip: HouseSpec = { ...shed, width: 24, depth: 16, roof: 'hip', pitch: 6, ridge: 'z' };
+    const { parsed, mtl } = exportHouse(hip);
+    expectClosed(parsed, mtl);
+    expect(parsed.materials).toEqual([ROOF_MATERIAL]);
+    const { min, max } = bounds(parsed.vertices);
+    expect(min[1]).toBeGreaterThan(0);
+    expect(max[1] / CM_PER_FOOT).toBeCloseTo(hip.height + (Math.min(hip.width, hip.depth) / 2) * (hip.pitch / 12), 4);
+
+    const longHip: HouseSpec = { ...shed, width: 16, depth: 24, roof: 'hip', pitch: 6, ridge: 'z' };
+    const long = exportHouse(longHip);
+    expectClosed(long.parsed, long.mtl);
+    expect(long.parsed.materials).toEqual([ROOF_MATERIAL]);
+  });
 });
+
+describe('shed slope', () => {
+  const base: HouseSpec = {
+    width: 20,
+    depth: 12,
+    height: 8,
+    roof: 'shed',
+    pitch: 6,
+    ridge: 'z',
+    overhang: 1,
+    openings: [],
+  };
+
+  it('keeps the ridge default when slope is omitted, including an explicit match', () => {
+    const omitted = buildHouse(base);
+    const right = buildHouse({ ...base, slope: 'right' });
+    expect(right.vertices).toEqual(omitted.vertices);
+    expect(right.faces).toEqual(omitted.faces);
+
+    const alongWidth = buildHouse({ ...base, ridge: 'x' });
+    const back = buildHouse({ ...base, ridge: 'x', slope: 'back' });
+    expect(back.vertices).toEqual(alongWidth.vertices);
+    expect(back.faces).toEqual(alongWidth.faces);
+
+    expect(roofHeightAt(base, 10, 0)).toBeCloseTo(8, 6);
+    expect(roofHeightAt(base, -10, 0)).toBeCloseTo(8 + 20 * 0.5, 6);
+    expect(roofHeightAt({ ...base, ridge: 'x' }, 0, 6)).toBeCloseTo(8, 6);
+    expect(roofHeightAt({ ...base, ridge: 'x' }, 0, -6)).toBeCloseTo(8 + 12 * 0.5, 6);
+  });
+
+  it.each([
+    ['front', 0, -6, 0, 6],
+    ['back', 0, 6, 0, -6],
+    ['left', -10, 0, 10, 0],
+    ['right', 10, 0, -10, 0],
+  ] as const)('sets the %s wall line at the eave and rises toward the opposite edge', (slope, lx, lz, hx, hz) => {
+    const spec: HouseSpec = { ...base, slope, walls: false };
+    const rise = (slope === 'front' || slope === 'back' ? spec.depth : spec.width) * (spec.pitch / 12);
+    expect(roofHeightAt(spec, lx, lz)).toBeCloseTo(spec.height, 6);
+    expect(roofHeightAt(spec, hx, hz)).toBeCloseTo(spec.height + rise, 6);
+    const { parsed, mtl } = exportHouse(spec);
+    expectClosed(parsed, mtl);
+    expect(parsed.materials).toEqual([ROOF_MATERIAL]);
+    const low = roofEdge(parsed, slope, 'low');
+    const high = roofEdge(parsed, slope, 'high');
+    expect(low).toBeLessThan(high);
+    expect(low / CM_PER_FOOT).toBeCloseTo(spec.height - spec.overhang * (spec.pitch / 12), 3);
+    expect(high / CM_PER_FOOT).toBeCloseTo(spec.height + rise + spec.overhang * (spec.pitch / 12), 3);
+  });
+});
+
+function roofEdge(parsed: ParsedObj, slope: 'front' | 'back' | 'left' | 'right', end: 'low' | 'high'): number {
+  const axis = slope === 'left' || slope === 'right' ? 0 : 2;
+  const lowAtMin = slope === 'front' || slope === 'left';
+  const values = parsed.vertices.map((vertex) => vertex[axis]);
+  const target = (end === 'low') === lowAtMin ? Math.min(...values) : Math.max(...values);
+  const ys = parsed.vertices.filter((vertex) => Math.abs(vertex[axis] - target) < 1e-3).map((vertex) => vertex[1]);
+  return Math.max(...ys);
+}
 
 describe('sample file', () => {
   it('matches the exporter', () => {

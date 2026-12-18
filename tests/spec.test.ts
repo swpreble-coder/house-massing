@@ -160,6 +160,50 @@ describe('parseHouseSpec', () => {
   });
 });
 
+describe('porch roofs', () => {
+  it('accepts a hip with no walls and a shed slope, and omits slope when it is left out', () => {
+    const hip = parseHouseSpec({
+      version: 1,
+      wings: [{ name: 'porch', width: 16, depth: 8, height: 9, roof: 'hip', walls: false }],
+    });
+    expect(hip.wings[0]).toMatchObject({ name: 'porch', roof: 'hip', walls: false, pitch: 6, ridge: 'z' });
+    expect(hip.wings[0].slope).toBeUndefined();
+
+    for (const slope of ['front', 'back', 'left', 'right'] as const) {
+      const shed = parseHouseSpec({
+        version: 1,
+        wings: [{ name: 'porch', width: 12, depth: 10, height: 8, roof: 'shed', walls: false, slope }],
+      });
+      expect(shed.wings[0].slope).toBe(slope);
+      expect(shed.wings[0].walls).toBe(false);
+      const json = JSON.parse(houseSpecToJson(shed)) as { wings: { slope?: string; walls?: boolean }[] };
+      expect(json.wings[0].slope).toBe(slope);
+      expect(json.wings[0].walls).toBe(false);
+    }
+
+    const legacy = parseHouseSpec({
+      version: 1,
+      wings: [{ width: 12, depth: 10, height: 8, roof: 'shed', ridge: 'x' }],
+    });
+    expect(legacy.wings[0].slope).toBeUndefined();
+    expect(legacy.wings[0].walls).toBeUndefined();
+    expect(JSON.parse(houseSpecToJson(legacy)).wings[0].slope).toBeUndefined();
+    expect(parseHouseSpec(houseSpecToJson(legacy)).wings[0]).toEqual(legacy.wings[0]);
+  });
+
+  it('rejects a bad slope and a slope on a roof that is not a shed', () => {
+    expect(() =>
+      parseHouseSpec({ version: 1, wings: [{ width: 10, depth: 10, height: 8, roof: 'shed', slope: 'down' }] }),
+    ).toThrow('Wing "main" slope must be front, back, left, or right.');
+    expect(() =>
+      parseHouseSpec({ version: 1, wings: [{ width: 10, depth: 10, height: 8, roof: 'hip', slope: 'front' }] }),
+    ).toThrow('Wing "main" slope is only for a shed roof.');
+    expect(() =>
+      parseHouseSpec({ version: 1, wings: [{ width: 10, depth: 10, height: 8, roof: 'gable', walls: 'no' }] }),
+    ).toThrow('Wing "main" walls must be true or false.');
+  });
+});
+
 describe('spec hash', () => {
   it('round-trips base64url without padding for every remainder', () => {
     const texts = ['a', 'ab', 'abc', 'abcd', '{"name":"Café"}', 'Main — 36′'];

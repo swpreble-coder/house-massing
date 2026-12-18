@@ -12,6 +12,7 @@ import {
   type OpeningSpec,
   type RidgeAxis,
   type RoofType,
+  type ShedSlope,
   type WallId,
 } from './house';
 import { buildPlanPart, planSurfaceHeight, type PlanPartSpec } from './planPart';
@@ -53,6 +54,8 @@ export interface WingSpec {
   overhang: number;
   openings: readonly OpeningSpec[];
   walls?: boolean;
+  /** Low eave of a shed. Omitted keeps the ridge default. */
+  slope?: ShedSlope;
   /**
    * Orbit view only. Stories above the ground floor: 0 is the first story.
    * The house file does not accept this, and the OBJ does not include it.
@@ -141,6 +144,7 @@ export interface Footprint {
 
 const ROOFS: readonly RoofType[] = ['gable', 'hip', 'shed', 'flat'];
 const RIDGES: readonly RidgeAxis[] = ['x', 'z'];
+const SLOPES: readonly ShedSlope[] = ['front', 'back', 'left', 'right'];
 const WALLS: readonly WallId[] = ['front', 'back', 'left', 'right'];
 const POSTS: readonly PostKind[] = ['square', 'round', 'none'];
 
@@ -428,6 +432,7 @@ function houseOf(wing: WingSpec): HouseSpec {
     overhang: wing.overhang,
     openings: wing.openings,
     ...(wing.walls === false ? { walls: false } : {}),
+    ...(wing.slope ? { slope: wing.slope } : {}),
   };
 }
 
@@ -1074,6 +1079,12 @@ function parseWing(value: unknown, index: number): WingSpec {
   if ('walls' in raw && typeof raw.walls !== 'boolean') {
     throw new Error(`wings[${index}].walls must be true or false`);
   }
+  if (raw.slope !== undefined) {
+    if (!SLOPES.includes(raw.slope as ShedSlope)) {
+      throw new Error(`wings[${index}].slope must be front, back, left, or right`);
+    }
+    if (roof !== 'shed') throw new Error(`wings[${index}].slope is only for a shed`);
+  }
   return {
     name: parseName(raw.name, `wings[${index}]`),
     x: finite(raw.x, `wings[${index}].x`),
@@ -1089,6 +1100,7 @@ function parseWing(value: unknown, index: number): WingSpec {
       parseOpening(item, index, openingIndex),
     ),
     ...(raw.walls === false ? { walls: false } : {}),
+    ...(raw.slope !== undefined ? { slope: raw.slope as ShedSlope } : {}),
   };
 }
 

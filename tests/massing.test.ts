@@ -725,3 +725,75 @@ describe('nested gable', () => {
     expect(sign * measured.x).toBeGreaterThan(sign * largeRidge.x);
   });
 });
+
+describe('porch roofs', () => {
+  it('exports a wall-less hip and a forward shed in centimeters, with the base on the ground', () => {
+    const spec: MassingSpec = {
+      wings: [
+        wing({ name: 'main', x: 0, z: 8, width: 28, depth: 20, height: 12, roof: 'gable', pitch: 6, ridge: 'z' }),
+        wing({
+          name: 'hip porch',
+          x: 0,
+          z: 0,
+          width: 28,
+          depth: 8,
+          height: 9,
+          roof: 'hip',
+          pitch: 5,
+          ridge: 'x',
+          walls: false,
+        }),
+        wing({
+          name: 'shed porch',
+          x: 28,
+          z: 8,
+          width: 10,
+          depth: 20,
+          height: 8,
+          roof: 'shed',
+          pitch: 4,
+          ridge: 'z',
+          walls: false,
+          slope: 'front',
+        }),
+      ],
+      chimneys: [],
+      decks: [],
+      stairs: [],
+    };
+    const obj = toMassingObj(spec, 'house.mtl');
+    const parsed = parseObj(obj);
+    expect(parsed.objects).toEqual(['wing_main', 'roof_main', 'roof_hip_porch', 'roof_shed_porch']);
+    expect(parsed.objects).not.toContain('wing_hip_porch');
+    expect(parsed.objects).not.toContain('wing_shed_porch');
+    const bounds = meshBounds(parsed.vertices);
+    expect(bounds.min[1]).toBeCloseTo(0, 4);
+    expect(bounds.max[0] - bounds.min[0]).toBeGreaterThan(28 * CM_PER_FOOT);
+
+    const shed = objectVertices(parsed, 'roof_shed_porch');
+    const minZ = Math.min(...shed.map((vertex) => vertex[2]));
+    const maxZ = Math.max(...shed.map((vertex) => vertex[2]));
+    const frontY = Math.max(...shed.filter((vertex) => Math.abs(vertex[2] - minZ) < 0.05).map((vertex) => vertex[1]));
+    const backY = Math.max(...shed.filter((vertex) => Math.abs(vertex[2] - maxZ) < 0.05).map((vertex) => vertex[1]));
+    const pitch = 4 / 12;
+    expect(frontY).toBeLessThan(backY);
+    expect(frontY / CM_PER_FOOT).toBeCloseTo(8 - pitch, 3);
+    expect(backY / CM_PER_FOOT).toBeCloseTo(8 + 20 * pitch + pitch, 3);
+
+    const hipFaces = parsed.faces.filter((face) => face.object === 'roof_hip_porch');
+    expect(hipFaces.length).toBeGreaterThan(0);
+    expect(hipFaces.every((face) => face.material === ROOF_MATERIAL)).toBe(true);
+    const hipYs = hipFaces.flatMap((face) => face.verts.map((index) => parsed.vertices[index][1]));
+    expect(Math.min(...hipYs)).toBeGreaterThan(0);
+    expect(Math.max(...hipYs) / CM_PER_FOOT).toBeCloseTo(9 + (8 / 2) * (5 / 12), 3);
+  });
+});
+
+function objectVertices(parsed: ParsedObj, object: string): Vec3[] {
+  const used = new Set<number>();
+  for (const face of parsed.faces) {
+    if (face.object !== object) continue;
+    for (const index of face.verts) used.add(index);
+  }
+  return [...used].map((index) => parsed.vertices[index]);
+}

@@ -28,6 +28,8 @@ export const PANEL_PROTRUDE_FT = 3 / 12;
 export type RoofType = 'gable' | 'hip' | 'shed' | 'flat';
 export type RidgeAxis = 'x' | 'z';
 export type WallId = 'front' | 'back' | 'left' | 'right';
+/** Low eave of a shed. Omitted keeps the ridge default. */
+export type ShedSlope = 'front' | 'back' | 'left' | 'right';
 
 export interface OpeningSpec {
   kind: 'window' | 'door';
@@ -60,6 +62,11 @@ export interface HouseSpec {
   overhang: number;
   openings: readonly OpeningSpec[];
   walls?: boolean;
+  /**
+   * Low eave of a shed. Omitted: high on −X when the ridge runs along depth,
+   * and high on −Z when the ridge runs along width.
+   */
+  slope?: ShedSlope;
 }
 
 export interface HouseFace {
@@ -136,16 +143,23 @@ export function risePerRun(pitch: number): number {
  * Gable: half the span across the ridge. Hip: half the shorter side.
  * Shed: the full span across the ridge.
  */
-export function ridgeRun(spec: Pick<HouseSpec, 'roof' | 'ridge' | 'width' | 'depth'>): number {
+export function ridgeRun(spec: Pick<HouseSpec, 'roof' | 'ridge' | 'width' | 'depth' | 'slope'>): number {
   if (spec.roof === 'flat') return 0;
   if (spec.roof === 'hip') return Math.min(spec.width, spec.depth) / 2;
-  const across = spec.ridge === 'z' ? spec.width : spec.depth;
+  const across =
+    spec.roof === 'shed' && (spec.slope === 'front' || spec.slope === 'back')
+      ? spec.depth
+      : spec.roof === 'shed' && (spec.slope === 'left' || spec.slope === 'right')
+        ? spec.width
+        : spec.ridge === 'z'
+          ? spec.width
+          : spec.depth;
   return spec.roof === 'shed' ? across : across / 2;
 }
 
 /** Pitch (rise per 12) implied by a traced ridge height. Null when it cannot slope up. */
 export function pitchFromRidge(
-  spec: Pick<HouseSpec, 'roof' | 'ridge' | 'width' | 'depth' | 'height'>,
+  spec: Pick<HouseSpec, 'roof' | 'ridge' | 'width' | 'depth' | 'height' | 'slope'>,
   ridgeHeight: number,
 ): number | null {
   const run = ridgeRun(spec);
@@ -176,6 +190,7 @@ export function eaveEdgeHeight(spec: HouseSpec): number {
  * The origin is the wing center. Null when the point is outside the roof, including the overhang.
  */
 export function roofHeightAt(spec: HouseSpec, x: number, z: number): number | null {
+  if (spec.roof === 'shed' && spec.slope) return shedHeightAt(spec, x, z);
   if (effectiveRidge(spec) === 'x') return roofHeightAlongZ(swapSpec(spec), z, x);
   return roofHeightAlongZ(spec, x, z);
 }
@@ -188,6 +203,7 @@ export function maxRoofHeight(
   z0: number,
   z1: number,
 ): number | null {
+  if (spec.roof === 'shed' && spec.slope) return shedMaxHeight(spec, x0, x1, z0, z1);
   if (effectiveRidge(spec) === 'x') return maxRoofAlongZ(swapSpec(spec), z0, z1, x0, x1);
   return maxRoofAlongZ(spec, x0, x1, z0, z1);
 }
@@ -290,6 +306,44 @@ function intervalDistance(origin: number, a: number, b: number): number {
   return 0;
 }
 
+/** Distance from the low wall line, positive toward the high edge. */
+function shedRun(spec: HouseSpec, x: number, z: number): number {
+  const { width: w, depth: d } = spec;
+  if (spec.slope === 'left') return x + w / 2;
+  if (spec.slope === 'front') return z + d / 2;
+  if (spec.slope === 'back') return d / 2 - z;
+  return w / 2 - x;
+}
+
+function shedHeightAt(spec: HouseSpec, x: number, z: number): number | null {
+  const { width: w, depth: d, height: h, overhang: o } = spec;
+  if (x < -w / 2 - o - 1e-8 || x > w / 2 + o + 1e-8) return null;
+  if (z < -d / 2 - o - 1e-8 || z > d / 2 + o + 1e-8) return null;
+  const p = slope(spec);
+  if (p === 0) return h;
+  return h + shedRun(spec, x, z) * p;
+}
+
+function shedMaxHeight(spec: HouseSpec, x0: number, x1: number, z0: number, z1: number): number | null {
+  const { width: w, depth: d, height: h, overhang: o } = spec;
+  const rx0 = Math.max(Math.min(x0, x1), -w / 2 - o);
+  const rx1 = Math.min(Math.max(x0, x1), w / 2 + o);
+  const rz0 = Math.max(Math.min(z0, z1), -d / 2 - o);
+  const rz1 = Math.min(Math.max(z0, z1), d / 2 + o);
+  if (rx1 < rx0 - 1e-8 || rz1 < rz0 - 1e-8) return null;
+  const p = slope(spec);
+  if (p === 0) return h;
+  const run =
+    spec.slope === 'left'
+      ? rx1 + w / 2
+      : spec.slope === 'front'
+        ? rz1 + d / 2
+        : spec.slope === 'back'
+          ? d / 2 - rz0
+          : w / 2 - rx0;
+  return h + run * p;
+}
+
 function maxRoofAlongZ(spec: HouseSpec, x0: number, x1: number, z0: number, z1: number): number | null {
   const { width: w, depth: d, height: h, overhang: o } = spec;
   const rx0 = Math.max(Math.min(x0, x1), -w / 2 - o);
@@ -347,13 +401,18 @@ export function buildHouse(spec: HouseSpec): HouseMesh {
     if (!(spec.overhang > 0)) throw new Error('A roof without walls needs an overhang');
     if (spec.openings.length > 0) throw new Error('A roof without walls has no openings');
     const sloped = spec.roof !== 'flat' && spec.pitch > 0;
-    if (sloped && spec.roof !== 'shed') {
-      throw new Error('A roof without walls is a shed or a flat lid');
+    if (sloped && spec.roof !== 'shed' && spec.roof !== 'hip') {
+      throw new Error('A roof without walls is a hip, a shed, or a flat lid');
     }
   }
 
   const ridge = effectiveRidge(spec);
-  const shell = ridge === 'z' ? buildRidgeAlongZ(spec) : swapAxes(buildRidgeAlongZ(swapSpec(spec)));
+  const shell =
+    spec.roof === 'shed' && spec.slope
+      ? orientShed(spec)
+      : ridge === 'z'
+        ? buildRidgeAlongZ(spec)
+        : swapAxes(buildRidgeAlongZ(swapSpec(spec)));
   const skipped: OpeningSpec[] = [];
   for (const opening of spec.openings) {
     if (!openingFits(spec, opening)) {
@@ -382,6 +441,32 @@ function swapAxes(mesh: Builder): Builder {
     out.faces.push({ verts, material: face.material });
   }
   return out;
+}
+
+function mirrorAxis(mesh: Builder, axis: 0 | 2): Builder {
+  const out = new Builder();
+  for (const face of mesh.faces) {
+    const verts = face.verts
+      .map((index) => {
+        const v = mesh.vertices[index];
+        return out.point(axis === 0 ? -v[0] : v[0], v[1], axis === 2 ? -v[2] : v[2]);
+      })
+      .reverse();
+    out.faces.push({ verts, material: face.material });
+  }
+  return out;
+}
+
+/**
+ * The canonical shed is high at −X and low at +X.
+ * `right` is that shed. `left` mirrors it. `back` is the ridge-along-width shed.
+ * `front` mirrors that.
+ */
+function orientShed(spec: HouseSpec): Builder {
+  if (spec.slope === 'left') return mirrorAxis(buildRidgeAlongZ(spec), 0);
+  if (spec.slope === 'right') return buildRidgeAlongZ(spec);
+  const towardBack = swapAxes(buildRidgeAlongZ(swapSpec(spec)));
+  return spec.slope === 'front' ? mirrorAxis(towardBack, 2) : towardBack;
 }
 
 /**
@@ -428,11 +513,11 @@ function buildRidgeAlongZ(spec: HouseSpec): Builder {
     }
   }
 
-  if (spec.roof === 'hip' && p > 0) addHipRoof(mesh, spec, roofY, soffitY);
+  if (spec.roof === 'hip' && p > 0) addHipRoof(mesh, spec, roofY, soffitY, bare);
   else if (spec.roof === 'gable' && p > 0) addGableRoof(mesh, spec, roofY, soffitY);
   else addShedOrFlatRoof(mesh, spec, roofY, soffitY);
 
-  if (bare) {
+  if (bare && !(spec.roof === 'hip' && p > 0)) {
     mesh.face(
       [
         [xw0, soffitY(xw0), zw0],
@@ -823,6 +908,7 @@ function addHipRoof(
   spec: HouseSpec,
   roofY: (x: number) => number,
   soffitY: (x: number) => number,
+  bare: boolean,
 ): void {
   const { width: w, depth: d, overhang: o } = spec;
   const xw0 = -w / 2;
@@ -883,6 +969,50 @@ function addHipRoof(
   addSideFascia(mesh, xe1, ze0, ze1, roofY(xe1), soffitY(xe1), [1, 0, 0]);
   addLevelFascia(mesh, ze0, xe0, xe1, roofY(xe0), soffitY(xe0), [0, 0, -1]);
   addLevelFascia(mesh, ze1, xe0, xe1, roofY(xe0), soffitY(xe0), [0, 0, 1]);
+  if (bare) {
+    // Soffit is each hip plane dropped 4 inches across the whole roof.
+    const yE = soffitY(xe0);
+    const yR = soffitY(0);
+    mesh.face(
+      [
+        [xe0, yE, ze0],
+        [xe0, yE, ze1],
+        [0, yR, zR1],
+        [0, yR, zR0],
+      ],
+      ROOF_MATERIAL,
+      [0, -1, 0],
+    );
+    mesh.face(
+      [
+        [xe1, yE, ze1],
+        [xe1, yE, ze0],
+        [0, yR, zR0],
+        [0, yR, zR1],
+      ],
+      ROOF_MATERIAL,
+      [0, -1, 0],
+    );
+    mesh.face(
+      [
+        [xe0, yE, ze0],
+        [0, yR, zR0],
+        [xe1, yE, ze0],
+      ],
+      ROOF_MATERIAL,
+      [0, -1, 0],
+    );
+    mesh.face(
+      [
+        [xe1, yE, ze1],
+        [0, yR, zR1],
+        [xe0, yE, ze1],
+      ],
+      ROOF_MATERIAL,
+      [0, -1, 0],
+    );
+    return;
+  }
   addEaveSoffit(mesh, xe0, xw0, ze0, ze1, zw0, zw1, soffitY);
   addEaveSoffit(mesh, xe1, xw1, ze0, ze1, zw0, zw1, soffitY);
   // Hip ends are level at the wall and at the outer eave, so one trapezoid each.
@@ -1093,7 +1223,7 @@ export function toHouseObj(mesh: HouseMesh, mtllib: string): string {
   const lines = [
     '# House massing',
     `# Walls: ${fmt(spec.width)} x ${fmt(spec.depth)} x ${fmt(spec.height)} ft (width x depth x eave height)`,
-    `# Roof: ${spec.roof} ${spec.roof === 'flat' ? 'flat' : `${fmt(spec.pitch)}/12`}, ridge along ${ridge === 'z' ? 'depth' : 'width'}, overhang ${fmt(spec.overhang)} ft`,
+    `# Roof: ${spec.roof} ${spec.roof === 'flat' ? 'flat' : `${fmt(spec.pitch)}/12`}, ridge along ${ridge === 'z' ? 'depth' : 'width'}, overhang ${fmt(spec.overhang)} ft${spec.roof === 'shed' && spec.slope ? `, low edge ${spec.slope}` : ''}`,
     `# Ridge height: ${fmt(ridgeHeightOf(spec))} ft. Eave edge: ${fmt(eaveEdgeHeight(spec))} ft`,
     `# Openings: ${mesh.faces.filter((face) => face.material === DOOR_MATERIAL).length / 6} door, ${mesh.faces.filter((face) => face.material === WINDOW_MATERIAL).length / 6} window`,
     `# OBJ unit: centimeters (1 ft = ${fmt(CM_PER_FOOT)} cm)`,

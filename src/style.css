@@ -286,6 +286,7 @@ dialog textarea {
 
 #rail-field label,
 #stair-rail-field,
+#walls-field,
 .outline-rail {
   flex-direction: row;
   align-items: center;

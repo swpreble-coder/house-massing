@@ -11,6 +11,7 @@ import {
   type OpeningSpec,
   type RidgeAxis,
   type RoofType,
+  type ShedSlope,
   type WallId,
 } from './geometry/house';
 import {
@@ -68,7 +69,9 @@ const heightInput = required<HTMLInputElement>('height');
 const roofSelect = required<HTMLSelectElement>('roof');
 const pitchInput = required<HTMLInputElement>('pitch');
 const ridgeSelect = required<HTMLSelectElement>('ridge');
+const slopeSelect = required<HTMLSelectElement>('slope');
 const overhangInput = required<HTMLInputElement>('overhang');
+const wallsInput = required<HTMLInputElement>('walls');
 const planXInput = required<HTMLInputElement>('plan-x');
 const planZInput = required<HTMLInputElement>('plan-z');
 const nameInput = required<HTMLInputElement>('part-name');
@@ -140,6 +143,7 @@ interface WingModel {
   overhang: number;
   openings: OpeningRow[];
   walls?: boolean;
+  slope?: ShedSlope;
   estimated: string[];
   note?: string;
 }
@@ -280,6 +284,8 @@ function asHouse(wing: WingModel): HouseSpec {
       units: row.units,
       height: row.height,
     })),
+    ...(wing.walls === false ? { walls: false } : {}),
+    ...(wing.slope ? { slope: wing.slope } : {}),
   };
 }
 
@@ -306,6 +312,7 @@ function fileFromModels(): HouseSpecFile {
         units: [...row.units],
       })),
       ...(wing.walls === false ? { walls: false } : {}),
+      ...(wing.slope ? { slope: wing.slope } : {}),
       estimated: [...wing.estimated],
       ...(wing.note !== undefined ? { note: wing.note } : {}),
     })),
@@ -407,6 +414,18 @@ function pullWing(x: number, z: number, width: number, depth: number): string | 
   wing.pitch = pitch;
   wing.overhang = overhang;
   wing.ridge = ridgeSelect.value as RidgeAxis;
+  wing.walls = wallsInput.checked ? undefined : false;
+  const slope = slopeSelect.value;
+  if (roof === 'shed' && (slope === 'front' || slope === 'back' || slope === 'left' || slope === 'right')) {
+    wing.slope = slope;
+  } else {
+    delete wing.slope;
+  }
+  if (wing.walls === false && wing.openings.length > 0) {
+    wing.openings = [];
+    rows = wing.openings;
+    renderOpenings();
+  }
   if (roof === 'hip') wing.ridge = effectiveRidge(asHouse(wing));
   ridgeSelect.value = wing.ridge;
   return null;
@@ -497,6 +516,7 @@ function showFields(kind: PartKind) {
   const deck = kind === 'deck';
   const stair = kind === 'stair';
   const deckModel = deck ? decks.find((item) => item.id === selection.id) : undefined;
+  const roof = roofSelect.value;
   const fields: [string, boolean][] = [
     ['name-field', !plan],
     ['width-field', !plan],
@@ -507,8 +527,10 @@ function showFields(kind: PartKind) {
     ['roof-field', wing],
     ['pitch-field', wing],
     ['ridge-field', wing],
+    ['slope-field', wing && roof === 'shed'],
     ['overhang-field', wing],
-    ['openings', wing],
+    ['walls-field', wing],
+    ['openings', wing && wallsInput.checked],
     ['plan-part-note', plan],
     ['rise-field', chimney],
     ['floor-field', deck],
@@ -547,7 +569,9 @@ function loadForm() {
     roofSelect.value = wing.roof;
     pitchInput.value = formatFeet(wing.pitch);
     ridgeSelect.value = wing.ridge;
+    slopeSelect.value = wing.slope ?? '';
     overhangInput.value = formatFeet(wing.overhang);
+    wallsInput.checked = wing.walls !== false;
     paintEstimated();
     return;
   }
@@ -603,7 +627,7 @@ function select(kind: PartKind, id: string) {
   }
   loadForm();
   renderParts();
-  showFields(kind);
+  tuneRoofInputs();
   if (kind === 'deck') renderOutline();
 }
 
@@ -717,10 +741,12 @@ function renderParts() {
 }
 
 function tuneRoofInputs() {
+  if (selection.kind === 'wing' && roofSelect.value === 'gable') wallsInput.checked = true;
   showFields(selection.kind);
   if (selection.kind === 'wing') {
     pitchInput.disabled = roofSelect.value === 'flat';
     ridgeSelect.disabled = roofSelect.value === 'flat' || roofSelect.value === 'hip';
+    wallsInput.disabled = roofSelect.value === 'gable';
   }
 }
 
@@ -1086,6 +1112,7 @@ function applyTrace(update: TraceUpdate) {
     const depth = readPositive(depthInput);
     const height = readPositive(heightInput);
     if (width !== null && depth !== null && height !== null) {
+      const slope = slopeSelect.value;
       const pitch = pitchFromRidge(
         {
           roof: roofSelect.value as RoofType,
@@ -1093,6 +1120,10 @@ function applyTrace(update: TraceUpdate) {
           width,
           depth,
           height,
+          ...(roofSelect.value === 'shed' &&
+          (slope === 'front' || slope === 'back' || slope === 'left' || slope === 'right')
+            ? { slope }
+            : {}),
         },
         update.ridgeHeight,
       );
@@ -1167,6 +1198,8 @@ for (const input of [
 }
 roofSelect.addEventListener('change', syncDraft);
 ridgeSelect.addEventListener('change', syncDraft);
+slopeSelect.addEventListener('change', syncDraft);
+wallsInput.addEventListener('change', syncDraft);
 postKindSelect.addEventListener('change', syncDraft);
 headingSelect.addEventListener('change', syncDraft);
 stairRailInput.addEventListener('change', syncDraft);
@@ -1423,7 +1456,9 @@ const ESTIMATED_INPUTS: readonly [string, string][] = [
   ['roof', 'roof'],
   ['pitch', 'pitch'],
   ['ridge', 'ridge'],
+  ['slope', 'slope'],
   ['overhang', 'overhang'],
+  ['walls', 'walls'],
   ['rise', 'rise'],
   ['floor', 'floor'],
   ['post-kind', 'posts'],
@@ -1501,6 +1536,7 @@ function wingModel(wing: SpecWing): WingModel {
     ridge: wing.ridge,
     overhang: wing.overhang,
     walls: wing.walls,
+    slope: wing.slope,
     note: wing.note,
     estimated: [...wing.estimated],
     openings: wing.openings.map((opening) => ({

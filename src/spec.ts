@@ -44,7 +44,8 @@ const POSTS: readonly PostKind[] = ['square', 'round', 'none'];
 const PLAN_KINDS: readonly PlanKind[] = ['ridge', 'shed', 'apex'];
 const GABLE_ENDS: readonly GableEnd[] = ['none', 'low', 'high', 'both'];
 
-const WING_FIELDS = ['name', 'x', 'z', 'width', 'depth', 'height', 'roof', 'pitch', 'ridge', 'overhang', 'openings', 'walls'] as const;
+const WING_FIELDS = ['name', 'x', 'z', 'width', 'depth', 'height', 'roof', 'pitch', 'ridge', 'overhang', 'openings', 'walls', 'slope'] as const;
+const SLOPES = ['front', 'back', 'left', 'right'] as const;
 const OPENING_FIELDS = ['kind', 'wall', 'offset', 'sill', 'height', 'units'] as const;
 const CHIMNEY_FIELDS = ['name', 'x', 'z', 'width', 'depth', 'rise'] as const;
 const DECK_FIELDS = ['name', 'outline', 'floor', 'posts', 'post', 'spacing', 'rails'] as const;
@@ -298,6 +299,7 @@ function plainWing(wing: SpecWing): Record<string, unknown> {
         units: [...opening.units],
       })),
       ...(wing.walls === false ? { walls: false } : {}),
+      ...(wing.slope ? { slope: wing.slope } : {}),
     },
     wing.estimated,
     wing.note,
@@ -355,6 +357,11 @@ function normalizeWing(value: unknown, index: number): { wing: WingSpec; estimat
   if (raw.walls !== undefined && typeof raw.walls !== 'boolean') {
     throw new Error(`${label} walls must be true or false.`);
   }
+  let slope: (typeof SLOPES)[number] | undefined;
+  if (raw.slope !== undefined) {
+    slope = expectChoice(raw.slope, SLOPES, `${label} slope must be front, back, left, or right.`);
+    if (roof !== 'shed') throw new Error(`${label} slope is only for a shed roof.`);
+  }
   const openings = raw.openings === undefined ? [] : normalizeOpenings(raw.openings, label);
   return {
     wing: {
@@ -370,6 +377,7 @@ function normalizeWing(value: unknown, index: number): { wing: WingSpec; estimat
       overhang,
       openings,
       ...(raw.walls === false ? { walls: false } : {}),
+      ...(slope ? { slope } : {}),
     },
     estimated: parseEstimated(raw.estimated, WING_FIELDS, label),
     note: optionalNote(raw.note, label),
