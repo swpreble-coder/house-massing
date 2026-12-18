@@ -138,6 +138,16 @@ Before delivering any massing model, run these six checks against the perspectiv
 5. **Side-by-side photo check before delivery.** Render a 3/4 preview from the same angle as a drone or ground photo and compare them part by part. Fix any missing bump-out, wrong eave step, or extra box before sending the link.
 6. **Top-down aerial check before delivery.** Render a top-down preview and compare it directly to the straight-down aerial photo. Verify hip and gable ridge directions (a `hip` roof automatically runs its ridge along whichever of `width` or `depth` is longer), projection depths (such as a porch versus the adjacent front gable), corner alignments and valleys (such as the garage and the rear hip wings), and side bump-out positions along the main walls. Fix any mismatch before sending.
 
+## Pre-export visual review
+
+Confirmed 2026-12-18 by Scott.
+
+Once the massing model is built from the color-coded anchors and the aerial-first order, do not export the OBJ yet.
+
+Render and send 3/4 perspective images and an aerial (top-down) image of the model first. Then compare those perspectives and the top-down view to the real photos, using the perspective verification checks. Update the model where it does not match.
+
+Export the OBJ and deliver the finished model only after the views match. On delivery, still report which dimensions were given anchors and which were scaled.
+
 ## Nested gable
 
 Confirmed 2026-12-14 by Scott.
