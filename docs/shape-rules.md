@@ -115,6 +115,18 @@ Then use the perspective and ground photos and Scott's measurements to adjust he
 
 A secondary wing's ridge rising above the main roof near where they meet is normal wing geometry, not an error.
 
+## Perspective verification checks
+
+Confirmed 2026-12-17 by Scott.
+
+Before delivering any massing model, run these five checks against the perspective and drone photos:
+
+1. **Fewest main boxes.** Start with one continuous main roof box. Add another main-height box only when a perspective photo confirms a real step in the wall or roofline, never from a shadow or dimension mark on the aerial alone.
+2. **Trace one eave line.** Follow the continuous gutter line left to right across the front and sides in the perspective photos. Parts sharing that gutter get the same eave height, anchored to Scott's measurements (or ~9–10 ft per story when unmeasured) rather than an older guess.
+3. **Run projecting wings into the main roof.** Extend every front or side gable and bay deep enough that its roof ties cleanly into the main roof slope instead of stopping at the main wall face.
+4. **Split pitches by roof type.** Read the main roof pitch and the steeper accent gable pitches separately from the perspective photos, and match the porch roof slope (shed/hip) instead of defaulting to flat.
+5. **Side-by-side photo check before delivery.** Render a 3/4 preview from the same angle as a drone or ground photo and compare them part by part. Fix any missing bump-out, wrong eave step, or extra box before sending the link.
+
 ## Nested gable
 
 Confirmed 2026-12-14 by Scott.
