@@ -81,9 +81,23 @@
             <option value="x">Along the width</option>
           </select>
         </label>
+        <label id="slope-field" hidden>
+          Low edge
+          <select id="slope">
+            <option value="">Ridge default</option>
+            <option value="front">Front</option>
+            <option value="back">Back</option>
+            <option value="left">Left</option>
+            <option value="right">Right</option>
+          </select>
+        </label>
         <label id="overhang-field">
           Overhang (ft)
           <input id="overhang" type="number" min="0" step="any" />
+        </label>
+        <label id="walls-field">
+          <input id="walls" type="checkbox" checked />
+          Walls
         </label>
         <label id="rise-field" hidden>
           Above the roof (ft)

@@ -40,9 +40,14 @@ Unknown fields are rejected. Numbers must be JSON numbers, not strings.
 | ridge | no | `z` | `z` along the depth, or `x` along the width |
 | overhang | no | 1 | 0 to 30 ft |
 | openings | no | `[]` | see below |
-| walls | no | true | `false` is a roof with no walls |
+| walls | no | true | `false` omits the wall box. Allowed when `roof` is `hip`, `shed`, or `flat` |
+| slope | no | | Shed only. `front`, `back`, `left`, or `right`: the low eave. Omitted keeps the ridge default |
 
 A wing keeps the standard 1 ft overhang when `overhang` is omitted.
+
+`walls: false` is a covered porch. A hip, a shed, or a flat lid may omit its walls. A gable may not. Openings are not allowed on that wing, because there is no wall to hold them.
+
+`slope` is read only when `roof` is `shed`. It names the low eave: `front` (−Z), `back` (+Z), `left` (−X), or `right` (+X). Leave it out and the shed keeps the ridge default: low on +X when the ridge runs along the depth, and low on +Z when the ridge runs along the width.
 
 ### Opening
 

@@ -144,6 +144,10 @@ The roof is a closed shell. The top is the roof plane. The soffit is that plane 
 
 For a shed, the wing height is still the low side. The high side, where the roof meets the taller wall, is wing height plus the span times the pitch. The span is the full plan across the ridge.
 
+**Porch roofs (2026-12-17).** `walls: false` is allowed on a hip, a shed, or a flat lid. That wing is a covered porch: the roof is built and the wall box is not. A gable without walls is still not built. A hip with no walls is only the hip roof at the wing height. In a file that names each wing, that roof is `roof_<name>` and there is no `wing_<name>` wall object.
+
+A shed wing may set `slope` to `front`, `back`, `left`, or `right`. That name is the low eave. `front` is the −Z edge (minimum Z) and the roof rises toward +Z. `back` is +Z, `left` is −X, and `right` is +X. The low wall line is the wing height. The outer eave still drops by overhang × pitch. When `slope` is omitted, the shed keeps the existing default: the high edge is on the −X side when the ridge runs along the depth, and on the −Z side when the ridge runs along the width.
+
 ## Plan outline
 
 Proposed 2026-12-06. Awaiting Scott's confirmation.
